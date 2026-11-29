@@ -78,13 +78,6 @@ export function DashboardLayout({
                 )
               })}
             </nav>
-
-            <div className="hidden rounded-xl border border-white/8 bg-background/45 p-3 lg:block">
-              <p className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground">{roleCopy[role]}</p>
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                Tus datos de demostración están listos. La capa API apunta a <span className="font-mono text-foreground/80">localhost:3000</span>.
-              </p>
-            </div>
           </Card>
         </aside>
 
