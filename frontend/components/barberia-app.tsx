@@ -60,6 +60,50 @@ export function BarberiaApp() {
     return () => window.clearTimeout(timeout)
   }, [notice])
 
+  // Restaurar sesión desde localStorage al cargar la página
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("navaja_session")
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (parsed.usuario && parsed.token) {
+          setUser(parsed.usuario)
+          setApiToken(parsed.token)
+          setMode(parsed.mode || parsed.usuario.rol || "Cliente")
+        }
+      }
+    } catch {
+      localStorage.removeItem("navaja_session")
+    }
+  }, [])
+
+  // Cargar datos públicos reales de la base de datos
+  useEffect(() => {
+    api.barberias.list().then((data) => {
+      if (data && data.length > 0) setBarberias(data)
+    }).catch(() => {})
+
+    api.servicios.list().then((data) => {
+      if (data && data.length > 0) setServicios(data)
+    }).catch(() => {})
+
+    api.barberos.list().then((data) => {
+      if (data && data.length > 0) setBarberos(data)
+    }).catch(() => {})
+
+    api.horarios.list().then((data) => {
+      if (data && data.length > 0) setHorarios(data)
+    }).catch(() => {})
+  }, [])
+
+  // Cargar citas reales del usuario logueado
+  useEffect(() => {
+    if (!apiToken) return
+    api.citas.list(apiToken).then((data) => {
+      if (data) setCitas(data)
+    }).catch(() => {})
+  }, [apiToken])
+
   function notify(message: string, error = false) {
     setNotice({ id: Date.now(), message, error })
   }
@@ -68,6 +112,16 @@ export function BarberiaApp() {
     setAuthOpen(false)
     if (nextMode === "public") {
       setMode("public")
+      if (typeof window !== "undefined") {
+        const saved = localStorage.getItem("navaja_session")
+        if (saved) {
+          try {
+            const parsed = JSON.parse(saved)
+            parsed.mode = "public"
+            localStorage.setItem("navaja_session", JSON.stringify(parsed))
+          } catch {}
+        }
+      }
       return
     }
 
@@ -84,12 +138,25 @@ export function BarberiaApp() {
 
     setMode(nextMode)
     setClientInitialSection("overview")
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("navaja_session")
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved)
+          parsed.mode = nextMode
+          localStorage.setItem("navaja_session", JSON.stringify(parsed))
+        } catch {}
+      }
+    }
   }
 
   function handleLogout() {
     setUser(null)
     setApiToken(null)
     setMode("public")
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("navaja_session")
+    }
     notify("Has cerrado sesión exitosamente.")
   }
 
@@ -133,6 +200,15 @@ export function BarberiaApp() {
       setMode(response.usuario.rol)
       setApiToken(response.token)
       setAuthOpen(false)
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem("navaja_session", JSON.stringify({
+          usuario: response.usuario,
+          token: response.token,
+          mode: response.usuario.rol,
+        }))
+      }
+
       notify(`Bienvenido, ${response.usuario.nombre}. Acceso concedido como ${response.usuario.rol}.`)
       return
     } catch (apiError) {
@@ -185,55 +261,36 @@ export function BarberiaApp() {
   }
 
   async function handleRegister(details: { nombre: string; correo: string; telefono: string; password: string }) {
-    if (usuarios.some((usuario) => usuario.correo.toLowerCase() === details.correo.toLowerCase())) {
-      throw new Error("Ya existe una cuenta con ese correo.")
-    }
+    const emailLower = details.correo.toLowerCase().trim()
 
-    const idUsuario = nextId(usuarios, "id_usuario")
-    const idCliente = nextId(clientes, "id_cliente")
-    const newUser: UsuarioAuth = {
-      id_usuario: idUsuario,
-      nombre: details.nombre.trim(),
-      correo: details.correo.trim(),
-      telefono: details.telefono.trim(),
-      rol: "Cliente",
-      id_rol: 3,
-      id_cliente: idCliente,
-      id_barbero: null,
-      id_barberia: null,
+    // Registrar en la base de datos PostgreSQL real (Render)
+    try {
+      const response: AuthResponse = await api.auth.registro({
+        nombre: details.nombre.trim(),
+        correo: emailLower,
+        telefono: details.telefono.trim(),
+        password: details.password,
+      })
+
+      setUser(response.usuario)
+      setMode(response.usuario.rol)
+      setApiToken(response.token)
+      setClientInitialSection("overview")
+      setAuthOpen(false)
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem("navaja_session", JSON.stringify({
+          usuario: response.usuario,
+          token: response.token,
+          mode: response.usuario.rol,
+        }))
+      }
+
+      notify(`Bienvenido, ${response.usuario.nombre}. Tu cuenta ha sido creada exitosamente.`)
+      return
+    } catch (apiError) {
+      throw new Error(apiError instanceof Error ? apiError.message : "No fue posible registrar la cuenta en el servidor.")
     }
-    setUsuarios((current) => [
-      ...current,
-      {
-        id_usuario: idUsuario,
-        id_rol: 3,
-        rol: "Cliente",
-        nombre: newUser.nombre,
-        correo: newUser.correo,
-        telefono: newUser.telefono,
-        password: null,
-        estado: "Activo",
-        ultimo_login: new Date().toISOString(),
-      },
-    ])
-    setClientes((current) => [
-      ...current,
-      {
-        id_cliente: idCliente,
-        id_usuario: idUsuario,
-        fecha_registro: new Date().toISOString().slice(0, 10),
-        nombre: newUser.nombre,
-        correo: newUser.correo,
-        telefono: newUser.telefono,
-        estado: "Activo",
-      },
-    ])
-    setUser(newUser)
-    setMode("Cliente")
-    setApiToken(null)
-    setClientInitialSection("overview")
-    setAuthOpen(false)
-    notify("Tu cuenta demo está lista. Bienvenido a Navaja.")
   }
 
   function createBarberia(body: BarberiaCreate) {
@@ -301,7 +358,17 @@ export function BarberiaApp() {
     notify("El horario se agregó a la sede.")
   }
 
-  function createAppointment(body: CitaCreate) {
+  async function createAppointment(body: CitaCreate) {
+    if (apiToken) {
+      try {
+        const created = await api.citas.create(body, apiToken)
+        setCitas((current) => [...current, created])
+        notify("Cita agendada exitosamente en el sistema.")
+        return
+      } catch (err) {
+        console.error("Error al registrar cita en backend:", err)
+      }
+    }
     const newAppointment: Cita = {
       ...body,
       id_cita: nextId(citas, "id_cita"),
