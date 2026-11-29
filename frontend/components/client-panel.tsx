@@ -107,8 +107,12 @@ export function ClientPanel({
       title={title}
       description={description}
       headerAction={active !== "booking" ? (
-        <Button onClick={() => setActive("booking")}>
-          <Scissors data-icon="inline-start" />
+        <Button
+          size="lg"
+          onClick={() => setActive("booking")}
+          className="h-11 px-5 rounded-full text-sm sm:text-base font-semibold shadow-lg shadow-primary/25 hover:shadow-primary/40 hover:scale-[1.03] transition-all gap-2"
+        >
+          <Scissors className="size-4 sm:size-5" data-icon="inline-start" />
           Reservar cita
         </Button>
       ) : undefined}

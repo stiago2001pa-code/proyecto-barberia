@@ -120,10 +120,15 @@ export function SiteHeader({
                 <UserRound data-icon="inline-start" className="size-4" />
                 Iniciar sesión
               </Button>
-              <Button className="shrink-0 px-2.5 sm:px-3" size="sm" onClick={onBook}>
+              <Button
+                className="shrink-0 h-10 px-4 rounded-full text-xs sm:text-sm font-semibold shadow-md shadow-primary/20 hover:shadow-primary/35 hover:scale-[1.03] transition-all gap-1.5"
+                size="default"
+                onClick={onBook}
+              >
+                <Scissors className="size-3.5 sm:size-4" />
                 <span className="hidden sm:inline">Reservar cita</span>
                 <span className="sm:hidden">Reservar</span>
-                <ArrowUpRight data-icon="inline-end" />
+                <ArrowUpRight className="size-3.5" data-icon="inline-end" />
               </Button>
             </>
           )}
