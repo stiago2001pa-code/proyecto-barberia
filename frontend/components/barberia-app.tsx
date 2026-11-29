@@ -128,6 +128,7 @@ export function BarberiaApp() {
         correo: emailLower,
         password: credentials.password,
       })
+
       setUser(response.usuario)
       setMode(response.usuario.rol)
       setApiToken(response.token)

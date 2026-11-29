@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { ArrowRight, KeyRound, Lock, ShieldCheck, UserRound } from "lucide-react"
+import { ArrowRight, Lock } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -58,11 +58,6 @@ export function AuthDialog({
     }
   }
 
-  function fillCredentials(correo: string, pass: string) {
-    setLoginForm({ correo, password: pass })
-    setError("")
-  }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[500px]">
@@ -93,7 +88,7 @@ export function AuthDialog({
                   label="Correo electrónico"
                   type="email"
                   autoComplete="email"
-                  placeholder="admin@barberia.com"
+                  placeholder="tu@correo.com"
                   required
                   value={loginForm.correo}
                   onChange={(event) => setLoginForm((current) => ({ ...current, correo: event.target.value }))}
@@ -121,43 +116,6 @@ export function AuthDialog({
                 <ArrowRight data-icon="inline-end" />
               </Button>
             </form>
-
-            {/* Guía rápida de credenciales configuradas */}
-            <div className="rounded-xl border border-white/8 bg-card/60 p-3.5 text-xs">
-              <p className="font-semibold text-foreground flex items-center gap-1.5 mb-2">
-                <KeyRound className="size-3.5 text-primary" />
-                Cuentas por rol configuradas:
-              </p>
-              <div className="grid grid-cols-3 gap-2 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => fillCredentials("admin@barberia.com", "admin123")}
-                  className="rounded-lg border border-white/10 bg-background/50 p-2 text-left hover:border-primary/50 transition-colors"
-                >
-                  <span className="font-semibold block text-primary">👑 Admin</span>
-                  <span className="text-muted-foreground block truncate">admin@barberia.com</span>
-                  <span className="text-[10px] text-muted-foreground">Pass: admin123</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillCredentials("barbero@barberia.com", "barbero123")}
-                  className="rounded-lg border border-white/10 bg-background/50 p-2 text-left hover:border-primary/50 transition-colors"
-                >
-                  <span className="font-semibold block text-primary">✂️ Barbero</span>
-                  <span className="text-muted-foreground block truncate">barbero@barberia.com</span>
-                  <span className="text-[10px] text-muted-foreground">Pass: barbero123</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillCredentials("cliente@barberia.com", "cliente123")}
-                  className="rounded-lg border border-white/10 bg-background/50 p-2 text-left hover:border-primary/50 transition-colors"
-                >
-                  <span className="font-semibold block text-primary">👤 Cliente</span>
-                  <span className="text-muted-foreground block truncate">cliente@barberia.com</span>
-                  <span className="text-[10px] text-muted-foreground">Pass: cliente123</span>
-                </button>
-              </div>
-            </div>
           </TabsContent>
 
           <TabsContent value="register" className="flex flex-col gap-4">
