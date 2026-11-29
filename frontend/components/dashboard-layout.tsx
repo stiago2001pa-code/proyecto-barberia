@@ -23,12 +23,6 @@ interface DashboardLayoutProps {
   children: ReactNode
 }
 
-const roleCopy: Record<RolUsuario, string> = {
-  Administrador: "CENTRO DE CONTROL",
-  Barbero: "ESPACIO DEL BARBERO",
-  Cliente: "TU ESPACIO NAVAJA",
-}
-
 export function DashboardLayout({
   role,
   name,
@@ -84,7 +78,6 @@ export function DashboardLayout({
         <section className="min-w-0">
           <div className="mb-7 flex flex-col gap-4 border-b border-white/8 pb-6 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <p className="mb-2 text-[10px] font-semibold tracking-[0.22em] text-primary">{roleCopy[role]}</p>
               <h1 className="font-display text-3xl tracking-tight text-foreground sm:text-4xl">{title}</h1>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">{description}</p>
             </div>
