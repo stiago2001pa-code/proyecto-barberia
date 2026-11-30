@@ -103,6 +103,8 @@ export interface Cita {
   hora: string
   estado: EstadoCita
   observaciones: string | null
+  creada_en?: string | null
+  hora_llegada?: string | null
 }
 
 export interface Cliente {
@@ -135,7 +137,7 @@ export type BarberoCreate = Pick<Barbero, "id_usuario" | "id_barberia" | "especi
 export type BarberoUpdate = Partial<Pick<Barbero, "especialidad" | "estado" | "id_barberia">>
 export type ServicioCreate = Omit<Servicio, "id_servicio">
 export type HorarioCreate = Omit<Horario, "id_horario">
-export type CitaCreate = Omit<Cita, "id_cita" | "estado">
+export type CitaCreate = Omit<Cita, "id_cita" | "estado" | "creada_en" | "hora_llegada">
 export type UsuarioCreate = Omit<UsuarioGestion, "id_usuario" | "ultimo_login">
 export type UsuarioUpdate = Partial<Omit<UsuarioGestion, "id_usuario">>
 export type ClienteCreate = Omit<Cliente, "id_cliente">

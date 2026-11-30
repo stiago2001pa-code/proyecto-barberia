@@ -321,11 +321,16 @@ export function BarberiaApp() {
   const deleteRole = (id: number) =>
     run((token) => api.roles.delete(id, token), "El rol se eliminó.")
 
-  const updateAppointment = (id: number, status: EstadoCita) =>
-    run(
-      (token) => api.citas.updateEstado(id, status, token),
-      status === "Atendida" ? "Cita marcada como atendida." : "La cita se marcó como no asistida.",
-    )
+  const updateAppointment = (id: number, status: EstadoCita) => {
+    const messages: Record<EstadoCita, string> = {
+      Pendiente: "La cita quedó pendiente.",
+      Confirmada: "Cita confirmada.",
+      Atendida: "Cita marcada como atendida.",
+      Cancelada: "La cita se canceló.",
+      "No asistio": "La cita se marcó como no asistida.",
+    }
+    return run((token) => api.citas.updateEstado(id, status, token), messages[status])
+  }
 
   async function updateProfile(changes: { nombre: string; telefono: string }) {
     if (!user) return

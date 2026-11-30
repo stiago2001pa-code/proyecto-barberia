@@ -1,4 +1,6 @@
+import { useMemo } from "react"
 import { CalendarDays } from "lucide-react"
+import { Pager, usePagination } from "@/components/pagination"
 import { StatusBadge } from "@/components/status-badge"
 import {
   Table,
@@ -33,6 +35,8 @@ export function AppointmentTable({
   emptyMessage = "No hay citas para mostrar.",
 }: AppointmentTableProps) {
   const columnCount = 4 + Number(showClient) + Number(showBranch)
+  const pagination = usePagination(citas)
+  const clientById = useMemo(() => new Map(clientes.map((item) => [item.id_cliente, item])), [clientes])
 
   return (
     <div className="overflow-hidden rounded-xl border border-white/8 bg-background/30">
@@ -49,8 +53,8 @@ export function AppointmentTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {citas.length ? citas.map((cita) => {
-              const cliente = clientes.find((item) => item.id_cliente === cita.id_cliente)
+            {citas.length ? pagination.pageItems.map((cita) => {
+              const cliente = clientById.get(cita.id_cliente)
               const barbero = barberos.find((item) => item.id_barbero === cita.id_barbero)
               const servicio = servicios.find((item) => item.id_servicio === cita.id_servicio)
               const barberia = barberias.find((item) => item.id_barberia === cita.id_barberia)
@@ -85,6 +89,7 @@ export function AppointmentTable({
           </TableBody>
         </Table>
       </div>
+      <Pager {...pagination} />
     </div>
   )
 }

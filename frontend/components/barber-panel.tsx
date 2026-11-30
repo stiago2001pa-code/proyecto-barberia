@@ -13,6 +13,7 @@ import { AppointmentTable } from "@/components/appointment-table"
 import { DashboardLayout, type DashboardNavItem } from "@/components/dashboard-layout"
 import { FormInput } from "@/components/form-controls"
 import { MetricCard } from "@/components/metric-card"
+import { Pager, usePagination } from "@/components/pagination"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -76,6 +77,12 @@ export function BarberPanel({
     () => citas.filter((cita) => cita.id_barbero === barberoId).sort((a, b) => `${a.fecha}T${a.hora}`.localeCompare(`${b.fecha}T${b.hora}`)),
     [barberoId, citas],
   )
+  // Solo las personas que han reservado con este barbero
+  const myClients = useMemo(() => {
+    const ids = new Set(myAppointments.map((cita) => cita.id_cliente))
+    return clientes.filter((cliente) => ids.has(cliente.id_cliente))
+  }, [clientes, myAppointments])
+  const clientPages = usePagination(myClients)
   const todayAppointments = myAppointments.filter((cita) => cita.fecha === todayKey() && cita.estado !== "Cancelada")
   const selectedDayAppointments = myAppointments.filter((cita) => cita.fecha === selectedDate && cita.estado !== "Cancelada")
   const title = active === "schedule" ? "Mi agenda" :
@@ -193,7 +200,7 @@ export function BarberPanel({
                 <Table>
                   <TableHeader><TableRow className="border-white/8 hover:bg-transparent"><TableHead>Nombre</TableHead><TableHead>Correo</TableHead><TableHead>Teléfono</TableHead><TableHead>Estado</TableHead></TableRow></TableHeader>
                   <TableBody>
-                    {clientes.map((cliente) => (
+                    {clientPages.pageItems.map((cliente) => (
                       <TableRow key={cliente.id_cliente} className="border-white/6">
                         <TableCell className="font-medium text-foreground">{cliente.nombre}</TableCell>
                         <TableCell className="text-muted-foreground">{cliente.correo}</TableCell>
@@ -204,6 +211,7 @@ export function BarberPanel({
                   </TableBody>
                 </Table>
               </div>
+              <Pager {...clientPages} />
             </div>
           </CardContent>
         </Card>

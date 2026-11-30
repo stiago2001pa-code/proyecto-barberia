@@ -3,6 +3,7 @@
 import { useMemo, useState, type FormEvent } from "react"
 import {
   CalendarDays,
+  CalendarRange,
   Clock3,
   MapPin,
   Pencil,
@@ -12,7 +13,9 @@ import {
   Trash2,
   UsersRound,
 } from "lucide-react"
+import { AppointmentCalendar } from "@/components/appointment-calendar"
 import { AppointmentTable } from "@/components/appointment-table"
+import { normalizeText, Pager, usePagination } from "@/components/pagination"
 import { DashboardLayout, type DashboardNavItem } from "@/components/dashboard-layout"
 import { FormInput, FormSelect, FormTextarea } from "@/components/form-controls"
 import { MetricCard } from "@/components/metric-card"
@@ -95,6 +98,7 @@ type FormValues = Record<string, string>
 
 const nav: DashboardNavItem[] = [
   { value: "overview", label: "Resumen", icon: CalendarDays },
+  { value: "calendario", label: "Calendario", icon: CalendarRange },
   { value: "barberias", label: "Barberías", icon: MapPin },
   { value: "barberos", label: "Barberos", icon: Scissors },
   { value: "servicios", label: "Servicios", icon: Clock3 },
@@ -142,13 +146,26 @@ export function AdminPanel({
   const [roleFilter, setRoleFilter] = useState("todas")
   const [userStateFilter, setUserStateFilter] = useState("todos")
   const [serviceBranchFilter, setServiceBranchFilter] = useState("todas")
+  const [search, setSearch] = useState("")
+  const [clientSearch, setClientSearch] = useState("")
 
   const todayAppointments = citas.filter((cita) => cita.fecha === todayKey())
   const availableBarbers = barberos.filter((barbero) => barbero.estado === "Disponible")
   const filteredUsers = useMemo(() => usuarios.filter((usuario) =>
     (roleFilter === "todas" || usuario.id_rol === Number(roleFilter)) &&
-    (userStateFilter === "todos" || usuario.estado === userStateFilter),
-  ), [usuarios, roleFilter, userStateFilter])
+    (userStateFilter === "todos" || usuario.estado === userStateFilter) &&
+    normalizeText(`${usuario.nombre} ${usuario.correo}`).includes(normalizeText(search)),
+  ), [usuarios, roleFilter, userStateFilter, search])
+  const filteredClients = useMemo(() => clientes.filter((cliente) =>
+    normalizeText(`${cliente.nombre} ${cliente.correo}`).includes(normalizeText(search)),
+  ), [clientes, search])
+  const userPages = usePagination(filteredUsers)
+  const clientPages = usePagination(filteredClients)
+  const sortedAppointments = useMemo(() => [...citas].sort((a, b) => `${b.fecha}T${b.hora}`.localeCompare(`${a.fecha}T${a.hora}`)), [citas])
+  // El selector de cliente muestra como máximo 50 coincidencias
+  const clientMatches = clientes
+    .filter((cliente) => normalizeText(`${cliente.nombre} ${cliente.correo} ${cliente.telefono}`).includes(normalizeText(clientSearch)))
+    .slice(0, 50)
   const filteredServices = servicios.filter((servicio) =>
     serviceBranchFilter === "todas" || servicio.id_barberia === Number(serviceBranchFilter),
   )
@@ -159,7 +176,8 @@ export function AdminPanel({
     usuario.rol === "Barbero" && !barberos.some((barbero) => barbero.id_usuario === usuario.id_usuario),
   )
 
-  const title = active === "barberias" ? "Nuestras sedes" :
+  const title = active === "calendario" ? "Calendario de citas" :
+    active === "barberias" ? "Nuestras sedes" :
     active === "barberos" ? "Equipo de barberos" :
       active === "servicios" ? "Carta de servicios" :
         active === "horarios" ? "Horarios de atención" :
@@ -167,6 +185,7 @@ export function AdminPanel({
             active === "roles" ? "Roles de acceso" :
               active === "citas" ? "Citas globales" : "Visión general"
   const description = active === "overview" ? "Todo el pulso de Navaja, reunido en un solo lugar." :
+    active === "calendario" ? "Revisa el mes y entra a cualquier día para ver sus citas hora por hora." :
     active === "barberias" ? "Gestiona sedes, información de contacto y disponibilidad." :
       active === "barberos" ? "Organiza el equipo, sus especialidades y su sede." :
         active === "servicios" ? "Mantén precios, duración y servicios disponibles al día." :
@@ -180,6 +199,7 @@ export function AdminPanel({
   }
 
   function openDialog(kind: DialogKind, values: FormValues = {}, id: number | null = null) {
+    setClientSearch("")
     setForm(values)
     setDialog({ kind, id })
   }
@@ -191,7 +211,7 @@ export function AdminPanel({
       barbero: { id_usuario: String(eligibleBarberUsers[0]?.id_usuario ?? ""), id_barberia: firstBranch, especialidad: "", estado: "Disponible" },
       servicio: { id_barberia: firstBranch, nombre: "", descripcion: "", precio: "", duracion_minutos: "45", estado: "Activo" },
       horario: { id_barberia: firstBranch, dia_semana: "Lunes", hora_apertura: "09:00", hora_cierre: "18:00" },
-      cita: { id_cliente: String(clientes[0]?.id_cliente ?? ""), id_barberia: firstBranch, id_barbero: "", id_servicio: "", fecha: todayKey(), hora: "09:00", observaciones: "" },
+      cita: { id_cliente: "", id_barberia: firstBranch, id_barbero: "", id_servicio: "", fecha: todayKey(), hora: "09:00", observaciones: "" },
       usuario: { id_rol: "3", rol: "Cliente", nombre: "", correo: "", telefono: "", password: "", estado: "Activo" },
       rol: { nombre: "" },
     }
@@ -413,7 +433,8 @@ export function AdminPanel({
     if (dialog.kind === "cita") {
       return (
         <FieldGroup className="gap-4">
-          <FormSelect id="appointment-client" label="Cliente" placeholder="Selecciona un cliente" options={clientes.map((cliente) => ({ value: String(cliente.id_cliente), label: `${cliente.nombre} · ${cliente.telefono}` }))} required value={form.id_cliente ?? ""} onChange={(event) => updateForm("id_cliente", event.target.value)} />
+          <FormInput id="appointment-client-search" label="Buscar cliente" placeholder="Nombre, correo o teléfono" value={clientSearch} onChange={(event) => { setClientSearch(event.target.value); updateForm("id_cliente", "") }} />
+          <FormSelect id="appointment-client" label="Cliente" placeholder="Selecciona un cliente" options={clientMatches.map((cliente) => ({ value: String(cliente.id_cliente), label: `${cliente.nombre} · ${cliente.telefono}` }))} required value={form.id_cliente ?? ""} onChange={(event) => updateForm("id_cliente", event.target.value)} />
           <FormSelect id="appointment-branch" label="Sede" options={branchOptions} required value={form.id_barberia ?? ""} onChange={(event) => { updateForm("id_barberia", event.target.value); updateForm("id_barbero", ""); updateForm("id_servicio", "") }} />
           <div className="grid gap-4 sm:grid-cols-2">
             <FormSelect id="appointment-barber" label="Barbero" placeholder="Selecciona" options={branchBarbers.map((barbero) => ({ value: String(barbero.id_barbero), label: barbero.barbero_nombre }))} required value={form.id_barbero ?? ""} onChange={(event) => updateForm("id_barbero", event.target.value)} />
@@ -511,6 +532,10 @@ export function AdminPanel({
               ))}
             </div>
           </div>
+        ) : null}
+
+        {active === "calendario" ? (
+          <AppointmentCalendar citas={citas} clientes={clientes} barberos={barberos} servicios={servicios} barberias={barberias} onUpdateAppointment={onUpdateAppointment} />
         ) : null}
 
         {active === "barberias" ? (
@@ -624,6 +649,7 @@ export function AdminPanel({
               <Button size="sm" variant={userView === "usuarios" ? "secondary" : "ghost"} onClick={() => setUserView("usuarios")}>Usuarios · {usuarios.length}</Button>
               <Button size="sm" variant={userView === "clientes" ? "secondary" : "ghost"} onClick={() => setUserView("clientes")}>Clientes · {clientes.length}</Button>
             </div>
+            <FormInput id="user-search" label="Buscar" placeholder="Nombre o correo" value={search} onChange={(event) => setSearch(event.target.value)} />
             {userView === "usuarios" ? (
               <>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -635,7 +661,7 @@ export function AdminPanel({
                     <Table>
                       <TableHeader><TableRow className="border-white/8 hover:bg-transparent"><TableHead>Usuario</TableHead><TableHead>Rol</TableHead><TableHead>Teléfono</TableHead><TableHead>Último acceso</TableHead><TableHead>Estado</TableHead><TableHead className="text-right">Acciones</TableHead></TableRow></TableHeader>
                       <TableBody>
-                        {filteredUsers.map((usuario) => (
+                        {userPages.pageItems.map((usuario) => (
                           <TableRow key={usuario.id_usuario} className="border-white/6">
                             <TableCell className="min-w-48"><span className="block font-medium text-foreground">{usuario.nombre}</span><span className="mt-1 block text-xs text-muted-foreground">{usuario.correo}</span></TableCell>
                             <TableCell><StatusBadge status={usuario.rol} /></TableCell>
@@ -649,6 +675,7 @@ export function AdminPanel({
                       </TableBody>
                     </Table>
                   </div>
+                  <Pager {...userPages} />
                 </div>
               </>
             ) : (
@@ -656,9 +683,10 @@ export function AdminPanel({
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader><TableRow className="border-white/8 hover:bg-transparent"><TableHead>Cliente</TableHead><TableHead>Correo</TableHead><TableHead>Teléfono</TableHead><TableHead>Fecha de registro</TableHead><TableHead>Estado</TableHead></TableRow></TableHeader>
-                    <TableBody>{clientes.map((cliente) => <TableRow key={cliente.id_cliente} className="border-white/6"><TableCell className="font-medium text-foreground">{cliente.nombre}</TableCell><TableCell className="text-muted-foreground">{cliente.correo}</TableCell><TableCell className="text-muted-foreground">{cliente.telefono}</TableCell><TableCell className="text-muted-foreground">{formatDate(cliente.fecha_registro, { year: "numeric" })}</TableCell><TableCell><StatusBadge status={cliente.estado} /></TableCell></TableRow>)}</TableBody>
+                    <TableBody>{clientPages.pageItems.map((cliente) => <TableRow key={cliente.id_cliente} className="border-white/6"><TableCell className="font-medium text-foreground">{cliente.nombre}</TableCell><TableCell className="text-muted-foreground">{cliente.correo}</TableCell><TableCell className="text-muted-foreground">{cliente.telefono}</TableCell><TableCell className="text-muted-foreground">{formatDate(cliente.fecha_registro, { year: "numeric" })}</TableCell><TableCell><StatusBadge status={cliente.estado} /></TableCell></TableRow>)}</TableBody>
                   </Table>
                 </div>
+                <Pager {...clientPages} />
               </div>
             )}
           </div>
@@ -695,7 +723,7 @@ export function AdminPanel({
                 <Button size="sm" variant="outline" onClick={() => openNew("cita")}><Plus data-icon="inline-start" />Agendar</Button>
               </CardHeader>
               <CardContent className="px-5 pb-5">
-                <AppointmentTable citas={[...citas].sort((a, b) => `${a.fecha}T${a.hora}`.localeCompare(`${b.fecha}T${b.hora}`))} clientes={clientes} barberos={barberos} servicios={servicios} barberias={barberias} showClient showBranch emptyMessage="No hay citas registradas." />
+                <AppointmentTable citas={sortedAppointments} clientes={clientes} barberos={barberos} servicios={servicios} barberias={barberias} showClient showBranch emptyMessage="No hay citas registradas." />
               </CardContent>
             </Card>
           </div>

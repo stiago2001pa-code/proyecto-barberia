@@ -4,6 +4,8 @@ const { Pool, types } = require("pg");
 types.setTypeParser(1082, (valor) => valor);
 // DECIMAL (precios) se entrega como número
 types.setTypeParser(1700, (valor) => Number(valor));
+// TIMESTAMP se entrega como texto, sin convertir zonas horarias
+types.setTypeParser(1114, (valor) => valor);
 
 let sslConfig = false;
 if (process.env.DB_SSL === "true") {
@@ -167,6 +169,11 @@ async function crearTablas() {
       FOREIGN KEY (id_barbero) REFERENCES barberos(id_barbero),
       FOREIGN KEY (id_servicio) REFERENCES servicios(id_servicio)
     );
+
+    -- Cuándo se hizo la reserva (hora de Colombia) y a qué hora llegó el cliente
+    ALTER TABLE citas ADD COLUMN IF NOT EXISTS creada_en TIMESTAMP;
+    ALTER TABLE citas ALTER COLUMN creada_en SET DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Bogota');
+    ALTER TABLE citas ADD COLUMN IF NOT EXISTS hora_llegada TIME;
 
     CREATE INDEX IF NOT EXISTS idx_citas_fecha ON citas(fecha);
     CREATE INDEX IF NOT EXISTS idx_citas_barbero ON citas(id_barbero);
