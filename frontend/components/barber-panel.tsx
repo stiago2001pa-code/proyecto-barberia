@@ -68,7 +68,7 @@ export function BarberPanel({
 }: BarberPanelProps) {
   const [active, setActive] = useState("overview")
   const [selectedDate, setSelectedDate] = useState(todayKey())
-  const [specialty, setSpecialty] = useState("")
+  const [specialty, setSpecialty] = useState<string | null>(null)
   const barbero = barberos.find((item) => item.id_barbero === user.id_barbero) ?? barberos.find((item) => item.id_usuario === user.id_usuario)
   const barberoId = barbero?.id_barbero
   const branch = barberias.find((item) => item.id_barberia === barbero?.id_barberia)
@@ -88,7 +88,7 @@ export function BarberPanel({
 
   function saveSpecialty(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (barbero && specialty.trim()) onUpdateBarber(barbero.id_barbero, { especialidad: specialty.trim() })
+    if (barbero && specialty?.trim()) onUpdateBarber(barbero.id_barbero, { especialidad: specialty.trim() })
   }
 
   const availabilityAction = barbero ? (
@@ -126,7 +126,7 @@ export function BarberPanel({
         <div className="flex flex-col gap-6">
           <div className="grid gap-3 sm:grid-cols-3">
             <MetricCard label="Citas de hoy" value={todayAppointments.length} detail={branch?.nombre.replace("Navaja · ", "") ?? "Sede asignada"} icon={CalendarDays} />
-            <MetricCard label="Esta semana" value={myAppointments.filter((cita) => cita.fecha >= todayKey()).length} detail="Próximas reservas" icon={Clock3} />
+            <MetricCard label="Próximas" value={myAppointments.filter((cita) => cita.fecha >= todayKey()).length} detail="Próximas reservas" icon={Clock3} />
             <MetricCard label="Atendidas" value={myAppointments.filter((cita) => cita.estado === "Atendida").length} detail="En el historial" icon={Scissors} />
           </div>
 
@@ -224,7 +224,7 @@ export function BarberPanel({
                   <FormInput
                     id="barber-specialty"
                     label="Especialidad"
-                    value={specialty || barbero.especialidad}
+                    value={specialty ?? barbero.especialidad ?? ""}
                     onChange={(event) => setSpecialty(event.target.value)}
                     required
                   />

@@ -39,7 +39,7 @@ interface ClientPanelProps {
   horarios: Horario[]
   citas: Cita[]
   clientes: Cliente[]
-  onCreateAppointment: (appointment: CitaCreate) => void
+  onCreateAppointment: (appointment: CitaCreate) => Promise<boolean>
   onUpdateProfile: (changes: { nombre: string; telefono: string }) => void
 }
 
@@ -65,7 +65,8 @@ export function ClientPanel({
   const [active, setActive] = useState(initialSection)
   const [name, setName] = useState(user.nombre)
   const [phone, setPhone] = useState(user.telefono)
-  const clientId = user.id_cliente ?? 201
+  const clientId = user.id_cliente ?? 0
+  const memberSince = clientes.find((cliente) => cliente.id_cliente === clientId)?.fecha_registro
   const clientAppointments = useMemo(
     () => citas.filter((cita) => cita.id_cliente === clientId).sort((a, b) => `${a.fecha}T${a.hora}`.localeCompare(`${b.fecha}T${b.hora}`)),
     [citas, clientId],
@@ -92,9 +93,9 @@ export function ClientPanel({
     onUpdateProfile({ nombre: name.trim(), telefono: phone.trim() })
   }
 
-  function handleCreateAppointment(appointment: CitaCreate) {
-    onCreateAppointment(appointment)
-    setActive("appointments")
+  async function handleCreateAppointment(appointment: CitaCreate) {
+    // Si el servidor rechaza la reserva, se mantiene el formulario para corregirla
+    if (await onCreateAppointment(appointment)) setActive("appointments")
   }
 
   return (
@@ -122,7 +123,7 @@ export function ClientPanel({
           <div className="grid gap-3 sm:grid-cols-3">
             <MetricCard label="Próximas citas" value={upcoming.length} detail="Reservas por venir" icon={CalendarDays} />
             <MetricCard label="Visitas realizadas" value={history.filter((cita) => cita.estado === "Atendida").length} detail="Tu historial Navaja" icon={Scissors} />
-            <MetricCard label="Cliente desde" value="2025" detail="Gracias por volver" icon={Gift} />
+            <MetricCard label="Cliente desde" value={memberSince?.slice(0, 4) ?? "Hoy"} detail="Gracias por volver" icon={Gift} />
           </div>
 
           {nextAppointment ? (
@@ -241,7 +242,7 @@ export function ClientPanel({
               <p className="mt-2 text-sm leading-6 text-muted-foreground">Tus datos se usan para confirmar reservas y compartir contigo la información de cada visita.</p>
               <div className="mt-5 border-t border-white/8 pt-4 text-xs text-muted-foreground">
                 <p>Miembro desde</p>
-                <p className="mt-1 text-sm text-foreground">{clientes.find((cliente) => cliente.id_cliente === clientId)?.fecha_registro ?? "Hoy"}</p>
+                <p className="mt-1 text-sm text-foreground">{memberSince ?? "Hoy"}</p>
               </div>
             </CardContent>
           </Card>

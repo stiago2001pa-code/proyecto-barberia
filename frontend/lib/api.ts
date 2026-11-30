@@ -23,6 +23,7 @@ export interface UsuarioAuth {
   id_cliente: number | null
   id_barbero: number | null
   id_barberia: number | null
+  created_at?: string
 }
 
 export interface UsuarioPerfil {
@@ -37,6 +38,7 @@ export interface UsuarioPerfil {
   id_barbero: number | null
   id_barberia_barbero: number | null
   id_barberia_administrada: number | null
+  created_at?: string
 }
 
 export interface UsuarioGestion {
@@ -141,6 +143,13 @@ export type RolCreate = Omit<RolCatalogo, "id_rol">
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(/\/$/, "")
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message)
+    this.name = "ApiError"
+  }
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -157,20 +166,29 @@ async function request<T>(
     headers.set("Authorization", `Bearer ${token}`)
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-    cache: "no-store",
-  })
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+      cache: "no-store",
+    })
+  } catch {
+    throw new ApiError("No fue posible conectar con el servidor. Intenta de nuevo en unos segundos.", 0)
+  }
+
   const responseText = await response.text()
-  const payload: unknown = responseText ? JSON.parse(responseText) : undefined
+  let payload: unknown
+  try {
+    payload = responseText ? JSON.parse(responseText) : undefined
+  } catch {
+    throw new ApiError(`El servidor respondió de forma inesperada (${response.status})`, response.status)
+  }
 
   if (!response.ok) {
-    const message =
-      payload && typeof payload === "object" && "mensaje" in payload
-        ? String((payload as { mensaje: unknown }).mensaje)
-        : `La solicitud falló (${response.status})`
-    throw new Error(message)
+    // La API envía el detalle en "error" o en "mensaje"
+    const body = (payload ?? {}) as { error?: string; mensaje?: string }
+    throw new ApiError(body.error || body.mensaje || `La solicitud falló (${response.status})`, response.status)
   }
 
   return payload as T
@@ -227,6 +245,8 @@ export const api = {
     list: (token: string) => request<Cita[]>("/citas", {}, token),
     create: (body: CitaCreate, token: string) =>
       request<Cita>("/citas", sendJson("POST", body), token),
+    updateEstado: (id: number, estado: EstadoCita, token: string) =>
+      request<Cita>(`/citas/${id}`, sendJson("PUT", { estado }), token),
   },
   usuarios: {
     list: (token: string) => request<UsuarioGestion[]>("/usuarios", {}, token),

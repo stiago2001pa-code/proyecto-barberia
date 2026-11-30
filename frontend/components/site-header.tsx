@@ -13,7 +13,6 @@ interface SiteHeaderProps {
   onLogout: () => void
   onHome: () => void
   onBook: () => void
-  apiSession?: boolean
 }
 
 export function SiteHeader({
@@ -24,8 +23,14 @@ export function SiteHeader({
   onLogout,
   onHome,
   onBook,
-  apiSession = false,
 }: SiteHeaderProps) {
+  // Desde un panel, primero se vuelve a la página pública y luego se baja a la sección
+  function goToSection(id: string) {
+    if (mode === "public") return
+    onHome()
+    window.setTimeout(() => document.getElementById(id)?.scrollIntoView(), 50)
+  }
+
   const roleLabel = user?.rol === "Administrador"
     ? "👑 Administrador"
     : user?.rol === "Barbero"
@@ -55,13 +60,13 @@ export function SiteHeader({
 
         {/* Enlaces de navegación pública */}
         <nav aria-label="Navegación principal" className="hidden items-center gap-8 md:flex">
-          <a className="text-sm text-muted-foreground transition-colors hover:text-foreground" href="#barberias">
+          <a className="text-sm text-muted-foreground transition-colors hover:text-foreground" href="#barberias" onClick={() => goToSection("barberias")}>
             Sedes
           </a>
-          <a className="text-sm text-muted-foreground transition-colors hover:text-foreground" href="#servicios">
+          <a className="text-sm text-muted-foreground transition-colors hover:text-foreground" href="#servicios" onClick={() => goToSection("servicios")}>
             Servicios
           </a>
-          <a className="text-sm text-muted-foreground transition-colors hover:text-foreground" href="#equipo">
+          <a className="text-sm text-muted-foreground transition-colors hover:text-foreground" href="#equipo" onClick={() => goToSection("equipo")}>
             Barberos
           </a>
         </nav>

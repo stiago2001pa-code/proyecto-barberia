@@ -79,11 +79,11 @@ export function PublicHome({
               </div>
               <div className="mt-12 grid max-w-md grid-cols-3 gap-4 border-t border-white/10 pt-6">
                 <div>
-                  <p className="font-display text-2xl text-foreground">02</p>
+                  <p className="font-display text-2xl text-foreground">{String(barberias.length).padStart(2, "0")}</p>
                   <p className="mt-1 text-[10px] uppercase tracking-[0.15em] text-muted-foreground">Sedes</p>
                 </div>
                 <div>
-                  <p className="font-display text-2xl text-foreground">04</p>
+                  <p className="font-display text-2xl text-foreground">{String(barberos.length).padStart(2, "0")}</p>
                   <p className="mt-1 text-[10px] uppercase tracking-[0.15em] text-muted-foreground">Maestros</p>
                 </div>
                 <div>
@@ -232,7 +232,7 @@ export function PublicHome({
                       <span className="flex size-11 items-center justify-center rounded-xl border border-primary/20 bg-primary/8 text-primary">
                         <Scissors className="size-5" />
                       </span>
-                      <Badge variant="outline" className="border-white/10 text-[10px] text-muted-foreground">0{index + 1}</Badge>
+                      <Badge variant="outline" className="border-white/10 text-[10px] text-muted-foreground">{String(index + 1).padStart(2, "0")}</Badge>
                     </div>
                     <h3 className="mt-5 font-display text-2xl">{servicio.nombre}</h3>
                     <p className="mt-2 min-h-12 text-sm leading-6 text-muted-foreground">{servicio.descripcion}</p>
@@ -314,7 +314,7 @@ export function PublicHome({
       <footer className="border-t border-white/8">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-7 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <span className="font-display text-base tracking-[0.14em] text-foreground">NAVAJA</span>
-          <span>Oficio, atención y un buen café. Ciudad de México.</span>
+          <span>Oficio, atención y un buen café. Carepa y Apartadó, Antioquia.</span>
           <span>© {new Date().getFullYear()} Navaja Barbería</span>
         </div>
       </footer>

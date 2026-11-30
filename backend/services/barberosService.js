@@ -1,4 +1,5 @@
 const { pool } = require("../db");
+const { transaccion } = require("../utils");
 
 async function obtenerTodos() {
   const { rows } = await pool.query(`
@@ -54,11 +55,14 @@ async function actualizar(id, { id_usuario, id_barberia, especialidad, estado })
 }
 
 async function eliminar(id) {
-  const { rows } = await pool.query(
-    "DELETE FROM barberos WHERE id_barbero = $1 RETURNING *",
-    [id]
-  );
-  return rows[0] || null;
+  return transaccion(pool, async (db) => {
+    await db.query("DELETE FROM citas WHERE id_barbero = $1", [id]);
+    const { rows } = await db.query(
+      "DELETE FROM barberos WHERE id_barbero = $1 RETURNING *",
+      [id]
+    );
+    return rows[0] || null;
+  });
 }
 
 module.exports = {

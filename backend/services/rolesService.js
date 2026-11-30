@@ -1,4 +1,14 @@
 const { pool } = require("../db");
+const { crearError } = require("../utils");
+
+const ROLES_BASE = ["Administrador", "Barbero", "Cliente"];
+
+async function protegerRolBase(id) {
+  const rol = await obtenerPorId(id);
+  if (rol && ROLES_BASE.includes(rol.nombre)) {
+    throw crearError(409, "Los roles base del sistema no se pueden modificar ni eliminar");
+  }
+}
 
 async function obtenerTodos() {
   const { rows } = await pool.query("SELECT * FROM roles ORDER BY id_rol");
@@ -19,6 +29,7 @@ async function crear({ nombre }) {
 }
 
 async function actualizar(id, { nombre }) {
+  await protegerRolBase(id);
   const { rows } = await pool.query(
     "UPDATE roles SET nombre = COALESCE($1, nombre) WHERE id_rol = $2 RETURNING *",
     [nombre, id]
@@ -27,6 +38,7 @@ async function actualizar(id, { nombre }) {
 }
 
 async function eliminar(id) {
+  await protegerRolBase(id);
   const { rows } = await pool.query(
     "DELETE FROM roles WHERE id_rol = $1 RETURNING *",
     [id]

@@ -1,4 +1,5 @@
 const { pool } = require("../db");
+const { transaccion } = require("../utils");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
@@ -14,7 +15,7 @@ async function login(correo, password) {
     `SELECT u.id_usuario, u.id_rol, r.nombre AS rol, u.nombre, u.correo, u.telefono, u.password, u.estado
      FROM usuarios u
      INNER JOIN roles r ON u.id_rol = r.id_rol
-     WHERE u.correo = $1`,
+     WHERE LOWER(u.correo) = $1`,
     [correo.toLowerCase().trim()]
   );
 
@@ -107,9 +108,16 @@ async function login(correo, password) {
   };
 }
 
-async function registro({ nombre, correo, telefono, password, id_rol }) {
+// El registro público siempre crea cuentas de Cliente (el rol no se acepta desde el navegador)
+async function registro({ nombre, correo, telefono, password }) {
   if (!nombre || !correo || !password) {
     const error = new Error("Nombre, correo y contraseña son obligatorios");
+    error.status = 400;
+    throw error;
+  }
+
+  if (password.length < 6) {
+    const error = new Error("La contraseña debe tener mínimo 6 caracteres");
     error.status = 400;
     throw error;
   }
@@ -118,7 +126,7 @@ async function registro({ nombre, correo, telefono, password, id_rol }) {
 
   // 1. Verificar si el correo ya existe
   const usuarioExistente = await pool.query(
-    "SELECT id_usuario FROM usuarios WHERE correo = $1",
+    "SELECT id_usuario FROM usuarios WHERE LOWER(correo) = $1",
     [correoNormalizado]
   );
   if (usuarioExistente.rowCount > 0) {
@@ -127,47 +135,28 @@ async function registro({ nombre, correo, telefono, password, id_rol }) {
     throw error;
   }
 
-  // 2. Si no se especificó rol, se asigna el rol de 'Cliente' por defecto
-  let rolId = id_rol;
-  let nombreRol = "Cliente";
-
-  if (!rolId) {
-    const rolRes = await pool.query("SELECT id_rol FROM roles WHERE nombre = 'Cliente'");
-    if (rolRes.rowCount > 0) {
-      rolId = rolRes.rows[0].id_rol;
-    } else {
-      // Si por alguna razón no existe, usar 3 o el primero
-      rolId = 3;
-    }
-  } else {
-    const rolRes = await pool.query("SELECT nombre FROM roles WHERE id_rol = $1", [rolId]);
-    if (rolRes.rowCount > 0) {
-      nombreRol = rolRes.rows[0].nombre;
-    }
-  }
+  // 2. Rol Cliente
+  const rolRes = await pool.query("SELECT id_rol FROM roles WHERE nombre = 'Cliente'");
+  const rolId = rolRes.rows[0].id_rol;
+  const nombreRol = "Cliente";
 
   // 3. Hashear contraseña
   const hashedPassword = await bcrypt.hash(password, 10);
 
-  // 4. Crear usuario en la base de datos
-  const { rows } = await pool.query(
-    `INSERT INTO usuarios (id_rol, nombre, correo, telefono, password, estado, ultimo_login)
-     VALUES ($1, $2, $3, $4, $5, 'Activo', CURRENT_TIMESTAMP)
-     RETURNING id_usuario, id_rol, nombre, correo, telefono, estado, created_at`,
-    [rolId, nombre, correoNormalizado, telefono || null, hashedPassword]
-  );
-
-  const nuevoUsuario = rows[0];
-  let id_cliente = null;
-
-  // 5. Si es Cliente, crear automáticamente el registro en la tabla clientes
-  if (nombreRol === "Cliente") {
-    const clienteRes = await pool.query(
-      "INSERT INTO clientes (id_usuario) VALUES ($1) RETURNING id_cliente",
-      [nuevoUsuario.id_usuario]
+  // 4. Crear el usuario y su registro de cliente en una sola transacción
+  const { nuevoUsuario, id_cliente } = await transaccion(pool, async (db) => {
+    const { rows } = await db.query(
+      `INSERT INTO usuarios (id_rol, nombre, correo, telefono, password, estado, ultimo_login)
+       VALUES ($1, $2, $3, $4, $5, 'Activo', CURRENT_TIMESTAMP)
+       RETURNING id_usuario, id_rol, nombre, correo, telefono, estado, created_at`,
+      [rolId, nombre.trim(), correoNormalizado, telefono || null, hashedPassword]
     );
-    id_cliente = clienteRes.rows[0]?.id_cliente || null;
-  }
+    const clienteRes = await db.query(
+      "INSERT INTO clientes (id_usuario) VALUES ($1) RETURNING id_cliente",
+      [rows[0].id_usuario]
+    );
+    return { nuevoUsuario: rows[0], id_cliente: clienteRes.rows[0].id_cliente };
+  });
 
   // 6. Generar JWT para que quede logueado automáticamente
   const payload = {
@@ -196,6 +185,8 @@ async function registro({ nombre, correo, telefono, password, id_rol }) {
       rol: nombreRol,
       id_rol: nuevoUsuario.id_rol,
       id_cliente,
+      id_barbero: null,
+      id_barberia: null,
       created_at: nuevoUsuario.created_at,
     },
   };

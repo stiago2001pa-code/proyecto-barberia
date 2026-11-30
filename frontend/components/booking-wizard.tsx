@@ -67,7 +67,10 @@ export function BookingWizard({
   )
   const availableSlots = useMemo(() => {
     const slots = makeTimeSlots(schedule)
+    const now = new Date()
+    const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:00`
     return slots.filter((slot) =>
+      (fecha !== todayKey() || slot > currentTime) &&
       !citas.some(
         (cita) =>
           cita.id_barbero === idBarbero &&
@@ -311,7 +314,7 @@ export function BookingWizard({
                   placeholder="Cuéntanos si tienes alguna preferencia (opcional)."
                   value={observaciones}
                   onChange={(event) => setObservaciones(event.target.value)}
-                  maxLength={500}
+                  maxLength={255}
                 />
               </div>
             ) : null}

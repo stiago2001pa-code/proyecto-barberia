@@ -389,7 +389,7 @@ export function AdminPanel({
           <FormInput id="service-name" label="Nombre del servicio" required value={form.nombre ?? ""} onChange={(event) => updateForm("nombre", event.target.value)} />
           <FormTextarea id="service-description" label="Descripción" required value={form.descripcion ?? ""} onChange={(event) => updateForm("descripcion", event.target.value)} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormInput id="service-price" label="Precio (MXN)" type="number" min="1" step="1" required value={form.precio ?? ""} onChange={(event) => updateForm("precio", event.target.value)} />
+            <FormInput id="service-price" label="Precio (COP)" type="number" min="1" step="1" required value={form.precio ?? ""} onChange={(event) => updateForm("precio", event.target.value)} />
             <FormInput id="service-duration" label="Duración (minutos)" type="number" min="5" step="5" required value={form.duracion_minutos ?? "45"} onChange={(event) => updateForm("duracion_minutos", event.target.value)} />
           </div>
           <FormSelect id="service-state" label="Estado" options={statusOptions(["Activo", "Inactivo"])} value={form.estado ?? "Activo"} onChange={(event) => updateForm("estado", event.target.value)} />
@@ -423,7 +423,7 @@ export function AdminPanel({
             <FormInput id="appointment-date" label="Fecha" type="date" min={todayKey()} required value={form.fecha ?? todayKey()} onChange={(event) => updateForm("fecha", event.target.value)} />
             <FormInput id="appointment-time" label="Hora" type="time" required value={form.hora ?? "09:00"} onChange={(event) => updateForm("hora", event.target.value)} />
           </div>
-          <FormTextarea id="appointment-observations" label="Observaciones" value={form.observaciones ?? ""} onChange={(event) => updateForm("observaciones", event.target.value)} maxLength={500} />
+          <FormTextarea id="appointment-observations" label="Observaciones" value={form.observaciones ?? ""} onChange={(event) => updateForm("observaciones", event.target.value)} maxLength={255} />
         </FieldGroup>
       )
     }
@@ -724,7 +724,7 @@ export function AdminPanel({
           <DialogHeader>
             <DialogTitle className="font-display text-2xl">¿Eliminar este registro?</DialogTitle>
             <DialogDescription>
-              Se eliminará <span className="font-medium text-foreground">{deleteTarget?.label}</span> de la maqueta. Esta acción no se puede deshacer.
+              Se eliminará <span className="font-medium text-foreground">{deleteTarget?.label}</span> junto con sus registros asociados (por ejemplo, sus citas). Esta acción no se puede deshacer.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

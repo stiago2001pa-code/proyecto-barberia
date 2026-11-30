@@ -1,4 +1,9 @@
-const { Pool } = require("pg");
+const { Pool, types } = require("pg");
+
+// DATE se entrega como texto "AAAA-MM-DD" (así lo espera el frontend)
+types.setTypeParser(1082, (valor) => valor);
+// DECIMAL (precios) se entrega como número
+types.setTypeParser(1700, (valor) => Number(valor));
 
 let sslConfig = false;
 if (process.env.DB_SSL === "true") {
@@ -180,7 +185,7 @@ async function crearTablas() {
       'Juan Admin',
       'admin@barberia.com',
       '3001112233',
-      '$2b$10$plWrVmo90NJ6fBKyEStY5O9S/ET24S/ytVgKziOTxUBBytnjPx9BS',
+      '$2b$10$B2HqNlScsVnTtPY8aw1IOe0s/3VZ32ZdpeJ4Ad.Nc9TQhU/JIJ.Ve',
       'Activo'
     )
     ON CONFLICT (correo) DO NOTHING;

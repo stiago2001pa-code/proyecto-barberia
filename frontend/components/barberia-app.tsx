@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { AlertCircle, CheckCircle2 } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
+import { AlertCircle, CheckCircle2, LoaderCircle } from "lucide-react"
 import { AdminPanel } from "@/components/admin-panel"
 import { AuthDialog } from "@/components/auth-dialog"
 import { BarberPanel } from "@/components/barber-panel"
@@ -11,6 +11,7 @@ import { SiteHeader } from "@/components/site-header"
 import type {
   AuthResponse,
   Barbero,
+  BarberoCreate,
   BarberoUpdate,
   Barberia,
   BarberiaCreate,
@@ -27,32 +28,107 @@ import type {
   UsuarioAuth,
   UsuarioCreate,
   UsuarioGestion,
+  UsuarioPerfil,
   UsuarioUpdate,
   VistaApp,
 } from "@/lib/api"
-import { api } from "@/lib/api"
-import { demoAccounts, demoData } from "@/lib/mock-data"
+import { api, ApiError } from "@/lib/api"
+import { clearSession, readSession, saveSession } from "@/lib/session"
 
-function nextId<T extends object>(items: T[], key: keyof T) {
-  return items.reduce((largest, item) => Math.max(largest, Number(item[key]) || 0), 0) + 1
+function userFromProfile(perfil: UsuarioPerfil): UsuarioAuth {
+  return {
+    id_usuario: perfil.id_usuario,
+    nombre: perfil.nombre,
+    correo: perfil.correo,
+    telefono: perfil.telefono ?? "",
+    rol: perfil.rol,
+    id_rol: perfil.id_rol,
+    id_cliente: perfil.id_cliente,
+    id_barbero: perfil.id_barbero,
+    id_barberia: perfil.id_barberia_barbero ?? perfil.id_barberia_administrada,
+    created_at: perfil.created_at,
+  }
 }
 
 export function BarberiaApp() {
   const [mode, setMode] = useState<VistaApp>("public")
   const [user, setUser] = useState<UsuarioAuth | null>(null)
   const [apiToken, setApiToken] = useState<string | null>(null)
+  // Evita pintar la vista de visitante antes de haber leído la sesión guardada
+  const [ready, setReady] = useState(false)
+  const [loadingData, setLoadingData] = useState(true)
   const [authOpen, setAuthOpen] = useState(false)
   const [clientInitialSection, setClientInitialSection] = useState("overview")
   const [notice, setNotice] = useState<{ id: number; message: string; error: boolean } | null>(null)
 
-  const [barberias, setBarberias] = useState<Barberia[]>(() => [...demoData.barberias])
-  const [barberos, setBarberos] = useState<Barbero[]>(() => [...demoData.barberos])
-  const [servicios, setServicios] = useState<Servicio[]>(() => [...demoData.servicios])
-  const [horarios, setHorarios] = useState<Horario[]>(() => [...demoData.horarios])
-  const [usuarios, setUsuarios] = useState<UsuarioGestion[]>(() => [...demoData.usuarios])
-  const [clientes, setClientes] = useState<Cliente[]>(() => [...demoData.clientes])
-  const [citas, setCitas] = useState<Cita[]>(() => [...demoData.citas])
-  const [roles, setRoles] = useState<RolCatalogo[]>(() => [...demoData.roles])
+  const [barberias, setBarberias] = useState<Barberia[]>([])
+  const [barberos, setBarberos] = useState<Barbero[]>([])
+  const [servicios, setServicios] = useState<Servicio[]>([])
+  const [horarios, setHorarios] = useState<Horario[]>([])
+  const [usuarios, setUsuarios] = useState<UsuarioGestion[]>([])
+  const [clientes, setClientes] = useState<Cliente[]>([])
+  const [citas, setCitas] = useState<Cita[]>([])
+  const [roles, setRoles] = useState<RolCatalogo[]>([])
+
+  const notify = useCallback((message: string, error = false) => {
+    setNotice({ id: Date.now(), message, error })
+  }, [])
+
+  const endSession = useCallback(() => {
+    clearSession()
+    setUser(null)
+    setApiToken(null)
+    setMode("public")
+    setUsuarios([])
+    setClientes([])
+    setCitas([])
+    setRoles([])
+  }, [])
+
+  const handleError = useCallback((error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) {
+      endSession()
+      notify("Tu sesión expiró. Inicia sesión nuevamente.", true)
+      return
+    }
+    notify(error instanceof Error ? error.message : "Ocurrió un error inesperado.", true)
+  }, [endSession, notify])
+
+  const loadPublicData = useCallback(async () => {
+    const [nuevasBarberias, nuevosBarberos, nuevosServicios, nuevosHorarios] = await Promise.all([
+      api.barberias.list(),
+      api.barberos.list(),
+      api.servicios.list(),
+      api.horarios.list(),
+    ])
+    setBarberias(nuevasBarberias)
+    setBarberos(nuevosBarberos)
+    setServicios(nuevosServicios)
+    setHorarios(nuevosHorarios)
+  }, [])
+
+  // Cada rol solo pide la información que tiene permiso de ver
+  const loadPrivateData = useCallback(async (token: string, current: UsuarioAuth) => {
+    const isAdmin = current.rol === "Administrador"
+    const [nuevasCitas, nuevosClientes, nuevosUsuarios, nuevosRoles] = await Promise.all([
+      api.citas.list(token),
+      isAdmin || current.rol === "Barbero" ? api.clientes.list(token) : Promise.resolve(null),
+      isAdmin ? api.usuarios.list(token) : Promise.resolve([]),
+      isAdmin ? api.roles.list(token) : Promise.resolve([]),
+    ])
+    setCitas(nuevasCitas)
+    setClientes(nuevosClientes ?? (current.id_cliente ? [{
+      id_cliente: current.id_cliente,
+      id_usuario: current.id_usuario,
+      fecha_registro: (current.created_at ?? new Date().toISOString()).slice(0, 10),
+      nombre: current.nombre,
+      correo: current.correo,
+      telefono: current.telefono,
+      estado: "Activo",
+    }] : []))
+    setUsuarios(nuevosUsuarios)
+    setRoles(nuevosRoles)
+  }, [])
 
   useEffect(() => {
     if (!notice) return
@@ -60,68 +136,72 @@ export function BarberiaApp() {
     return () => window.clearTimeout(timeout)
   }, [notice])
 
-  // Restaurar sesión desde localStorage al cargar la página
+  // Restaurar la sesión desde localStorage al cargar o refrescar la página
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("navaja_session")
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (parsed.usuario && parsed.token) {
-          setUser(parsed.usuario)
-          setApiToken(parsed.token)
-          setMode(parsed.mode || parsed.usuario.rol || "Cliente")
-        }
-      }
-    } catch {
-      localStorage.removeItem("navaja_session")
+    const session = readSession()
+    if (session) {
+      setUser(session.usuario)
+      setApiToken(session.token)
+      setMode(session.mode)
     }
-  }, [])
+    setReady(true)
+    if (!session) return
 
-  // Cargar datos públicos reales de la base de datos
+    // Confirmar con el servidor que el token sigue siendo válido
+    api.auth.perfil(session.token).then(({ usuario }) => {
+      if (usuario.estado !== "Activo") {
+        endSession()
+        return
+      }
+      setUser(userFromProfile(usuario))
+    }).catch((error) => {
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        endSession()
+        notify("Tu sesión expiró. Inicia sesión nuevamente.", true)
+      }
+    })
+  }, [endSession, notify])
+
+  // Guardar la sesión (y la vista actual) cada vez que cambie
   useEffect(() => {
-    api.barberias.list().then((data) => {
-      if (data && data.length > 0) setBarberias(data)
-    }).catch(() => {})
+    if (ready && user && apiToken) saveSession({ usuario: user, token: apiToken, mode })
+  }, [ready, user, apiToken, mode])
 
-    api.servicios.list().then((data) => {
-      if (data && data.length > 0) setServicios(data)
-    }).catch(() => {})
-
-    api.barberos.list().then((data) => {
-      if (data && data.length > 0) setBarberos(data)
-    }).catch(() => {})
-
-    api.horarios.list().then((data) => {
-      if (data && data.length > 0) setHorarios(data)
-    }).catch(() => {})
-  }, [])
-
-  // Cargar citas reales del usuario logueado
+  // Datos públicos de la base de datos
   useEffect(() => {
-    if (!apiToken) return
-    api.citas.list(apiToken).then((data) => {
-      if (data) setCitas(data)
-    }).catch(() => {})
-  }, [apiToken])
+    loadPublicData()
+      .catch(() => notify("No fue posible conectar con el servidor. Recarga en unos segundos.", true))
+      .finally(() => setLoadingData(false))
+  }, [loadPublicData, notify])
 
-  function notify(message: string, error = false) {
-    setNotice({ id: Date.now(), message, error })
+  // Datos privados del usuario autenticado
+  useEffect(() => {
+    if (!apiToken || !user) return
+    loadPrivateData(apiToken, user).catch(handleError)
+  }, [apiToken, user, loadPrivateData, handleError])
+
+  /** Envía un cambio al servidor y vuelve a leer los datos guardados. */
+  async function run(action: (token: string) => Promise<unknown>, success: string) {
+    if (!apiToken || !user) {
+      setAuthOpen(true)
+      notify("Debes iniciar sesión para continuar.", true)
+      return false
+    }
+    try {
+      await action(apiToken)
+    } catch (error) {
+      handleError(error)
+      return false
+    }
+    notify(success)
+    Promise.all([loadPublicData(), loadPrivateData(apiToken, user)]).catch(handleError)
+    return true
   }
 
   function handleModeChange(nextMode: VistaApp) {
     setAuthOpen(false)
     if (nextMode === "public") {
       setMode("public")
-      if (typeof window !== "undefined") {
-        const saved = localStorage.getItem("navaja_session")
-        if (saved) {
-          try {
-            const parsed = JSON.parse(saved)
-            parsed.mode = "public"
-            localStorage.setItem("navaja_session", JSON.stringify(parsed))
-          } catch {}
-        }
-      }
       return
     }
 
@@ -138,336 +218,126 @@ export function BarberiaApp() {
 
     setMode(nextMode)
     setClientInitialSection("overview")
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("navaja_session")
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved)
-          parsed.mode = nextMode
-          localStorage.setItem("navaja_session", JSON.stringify(parsed))
-        } catch {}
-      }
-    }
   }
 
   function handleLogout() {
-    setUser(null)
-    setApiToken(null)
-    setMode("public")
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("navaja_session")
-    }
+    endSession()
     notify("Has cerrado sesión exitosamente.")
   }
 
   function openBooking() {
-    if (user && user.rol === "Cliente") {
-      setMode("Cliente")
-      setClientInitialSection("booking")
-      return
-    }
-
     if (!user) {
       setAuthOpen(true)
       notify("Inicia sesión o crea una cuenta para reservar tu cita.")
       return
     }
 
-    if (user.rol === "Administrador") {
-      setMode("Administrador")
-      notify("Como administrador puedes gestionar citas directamente en tu panel.")
-      return
-    }
+    setMode(user.rol)
+    if (user.rol === "Cliente") setClientInitialSection("booking")
+    if (user.rol === "Administrador") notify("Como administrador puedes gestionar citas directamente en tu panel.")
+    if (user.rol === "Barbero") notify("Como barbero puedes consultar tu agenda de citas asignadas.")
+  }
 
-    if (user.rol === "Barbero") {
-      setMode("Barbero")
-      notify("Como barbero puedes consultar tu agenda de citas asignadas.")
-      return
-    }
+  function startSession(response: AuthResponse, message: string) {
+    setCitas([])
+    setClientInitialSection("overview")
+    setUser(response.usuario)
+    setApiToken(response.token)
+    setMode(response.usuario.rol)
+    saveSession({ usuario: response.usuario, token: response.token, mode: response.usuario.rol })
+    setAuthOpen(false)
+    notify(message)
   }
 
   async function handleLogin(credentials: { correo: string; password: string }) {
-    const emailLower = credentials.correo.toLowerCase().trim()
-
-    // 1. Intentar autenticar contra el backend API real (PostgreSQL + JWT)
-    try {
-      const response: AuthResponse = await api.auth.login({
-        correo: emailLower,
-        password: credentials.password,
-      })
-
-      setUser(response.usuario)
-      setMode(response.usuario.rol)
-      setApiToken(response.token)
-      setAuthOpen(false)
-
-      if (typeof window !== "undefined") {
-        localStorage.setItem("navaja_session", JSON.stringify({
-          usuario: response.usuario,
-          token: response.token,
-          mode: response.usuario.rol,
-        }))
-      }
-
-      notify(`Bienvenido, ${response.usuario.nombre}. Acceso concedido como ${response.usuario.rol}.`)
-      return
-    } catch (apiError) {
-      // 2. Si la API no está disponible o falla, verificar credenciales configuradas
-      const validPasswords: Record<string, string> = {
-        "admin@barberia.com": "admin123",
-        "barbero@barberia.com": "barbero123",
-        "cliente@barberia.com": "cliente123",
-      }
-
-      // Verificar si es un usuario registrado recientemente
-      const localUser = usuarios.find((u) => u.correo.toLowerCase() === emailLower)
-      if (localUser && localUser.password && localUser.password === credentials.password) {
-        const clientProfile = clientes.find((c) => c.id_usuario === localUser.id_usuario)
-        const barberProfile = barberos.find((b) => b.id_usuario === localUser.id_usuario)
-        const authUser: UsuarioAuth = {
-          id_usuario: localUser.id_usuario,
-          nombre: localUser.nombre,
-          correo: localUser.correo,
-          telefono: localUser.telefono,
-          rol: localUser.rol,
-          id_rol: localUser.id_rol,
-          id_cliente: clientProfile ? clientProfile.id_cliente : null,
-          id_barbero: barberProfile ? barberProfile.id_barbero : null,
-          id_barberia: barberProfile ? barberProfile.id_barberia : 1,
-        }
-        setUser(authUser)
-        setMode(authUser.rol)
-        setApiToken(null)
-        setAuthOpen(false)
-        notify(`Bienvenido, ${authUser.nombre}. Acceso concedido como ${authUser.rol}.`)
-        return
-      }
-
-      // Verificar cuentas estándar
-      if (validPasswords[emailLower] && validPasswords[emailLower] === credentials.password) {
-        const matchedAccount = Object.values(demoAccounts).find((acc) => acc.correo.toLowerCase() === emailLower)
-        if (matchedAccount) {
-          setUser(matchedAccount)
-          setMode(matchedAccount.rol)
-          setApiToken(null)
-          setAuthOpen(false)
-          notify(`Bienvenido, ${matchedAccount.nombre}. Acceso concedido como ${matchedAccount.rol}.`)
-          return
-        }
-      }
-
-      throw new Error(apiError instanceof Error ? apiError.message : "Credenciales inválidas. Verifica tu correo y contraseña.")
-    }
+    const response = await api.auth.login({
+      correo: credentials.correo.toLowerCase().trim(),
+      password: credentials.password,
+    })
+    startSession(response, `Bienvenido, ${response.usuario.nombre}. Acceso concedido como ${response.usuario.rol}.`)
   }
 
   async function handleRegister(details: { nombre: string; correo: string; telefono: string; password: string }) {
-    const emailLower = details.correo.toLowerCase().trim()
+    const response = await api.auth.registro({
+      nombre: details.nombre.trim(),
+      correo: details.correo.toLowerCase().trim(),
+      telefono: details.telefono.trim(),
+      password: details.password,
+    })
+    startSession(response, `Bienvenido, ${response.usuario.nombre}. Tu cuenta ha sido creada exitosamente.`)
+  }
 
-    // Registrar en la base de datos PostgreSQL real (Render)
-    try {
-      const response: AuthResponse = await api.auth.registro({
-        nombre: details.nombre.trim(),
-        correo: emailLower,
-        telefono: details.telefono.trim(),
-        password: details.password,
+  const createBarberia = (body: BarberiaCreate) =>
+    run((token) => api.barberias.create(body, token), "La barbería se creó correctamente.")
+
+  const updateBarberia = (id: number, changes: Partial<Barberia>) =>
+    run((token) => api.barberias.update(id, changes, token), "La información de la sede se actualizó.")
+
+  const deleteBarberia = (id: number) =>
+    run((token) => api.barberias.delete(id, token), "La sede y sus elementos se eliminaron.")
+
+  const createBarbero = (body: BarberoCreate) =>
+    run((token) => api.barberos.create(body, token), "El perfil del barbero quedó asociado a su sede.")
+
+  const updateBarbero = (id: number, changes: BarberoUpdate) =>
+    run((token) => api.barberos.update(id, changes, token), "El perfil del barbero se actualizó.")
+
+  const deleteBarbero = (id: number) =>
+    run((token) => api.barberos.delete(id, token), "El perfil del barbero se eliminó.")
+
+  const createServicio = (body: ServicioCreate) =>
+    run((token) => api.servicios.create(body, token), "El servicio se agregó a la carta.")
+
+  const createHorario = (body: HorarioCreate) =>
+    run((token) => api.horarios.create(body, token), "El horario se agregó a la sede.")
+
+  const createAppointment = (body: CitaCreate) =>
+    run((token) => api.citas.create(body, token), "Cita agendada. Quedó pendiente de confirmación.")
+
+  const createUsuario = (body: UsuarioCreate) =>
+    run((token) => api.usuarios.create(body, token), "El usuario se creó correctamente.")
+
+  async function updateUsuario(id: number, changes: UsuarioUpdate) {
+    const ok = await run((token) => api.usuarios.update(id, changes, token), "La cuenta se actualizó.")
+    if (ok && user?.id_usuario === id) {
+      setUser({
+        ...user,
+        nombre: changes.nombre ?? user.nombre,
+        correo: changes.correo?.toLowerCase() ?? user.correo,
+        telefono: changes.telefono ?? user.telefono,
       })
-
-      setUser(response.usuario)
-      setMode(response.usuario.rol)
-      setApiToken(response.token)
-      setClientInitialSection("overview")
-      setAuthOpen(false)
-
-      if (typeof window !== "undefined") {
-        localStorage.setItem("navaja_session", JSON.stringify({
-          usuario: response.usuario,
-          token: response.token,
-          mode: response.usuario.rol,
-        }))
-      }
-
-      notify(`Bienvenido, ${response.usuario.nombre}. Tu cuenta ha sido creada exitosamente.`)
-      return
-    } catch (apiError) {
-      throw new Error(apiError instanceof Error ? apiError.message : "No fue posible registrar la cuenta en el servidor.")
     }
   }
 
-  function createBarberia(body: BarberiaCreate) {
-    const newBranch: Barberia = { ...body, id_barberia: nextId(barberias, "id_barberia") }
-    setBarberias((current) => [...current, newBranch])
-    notify("La barbería se agregó a la maqueta.")
-  }
+  const deleteUsuario = (id: number) =>
+    run((token) => api.usuarios.delete(id, token), "La cuenta se eliminó.")
 
-  function updateBarberia(id: number, changes: Partial<Barberia>) {
-    setBarberias((current) => current.map((item) => item.id_barberia === id ? { ...item, ...changes } : item))
-    if (changes.nombre) {
-      setBarberos((current) => current.map((item) => item.id_barberia === id ? { ...item, barberia_nombre: changes.nombre ?? item.barberia_nombre } : item))
-    }
-    notify("La información de la sede se actualizó.")
-  }
+  const createRole = (body: RolCreate) =>
+    run((token) => api.roles.create(body, token), "El rol se agregó al catálogo.")
 
-  function deleteBarberia(id: number) {
-    setBarberias((current) => current.filter((item) => item.id_barberia !== id))
-    setBarberos((current) => current.filter((item) => item.id_barberia !== id))
-    setServicios((current) => current.filter((item) => item.id_barberia !== id))
-    setHorarios((current) => current.filter((item) => item.id_barberia !== id))
-    notify("La sede y sus elementos de demo se eliminaron.")
-  }
+  const updateRole = (id: number, changes: Partial<RolCatalogo>) =>
+    run((token) => api.roles.update(id, changes, token), "El rol se actualizó.")
 
-  function createBarbero(body: Pick<Barbero, "id_usuario" | "id_barberia" | "especialidad">) {
-    const linkedUser = usuarios.find((usuario) => usuario.id_usuario === body.id_usuario)
-    const branch = barberias.find((barberia) => barberia.id_barberia === body.id_barberia)
-    if (!linkedUser || !branch) return
-    const newBarber: Barbero = {
-      ...body,
-      id_barbero: nextId(barberos, "id_barbero"),
-      estado: "Disponible",
-      barbero_nombre: linkedUser.nombre,
-      barbero_correo: linkedUser.correo,
-      barbero_telefono: linkedUser.telefono,
-      barberia_nombre: branch.nombre,
-    }
-    setBarberos((current) => [...current, newBarber])
-    notify("El perfil del barbero quedó asociado a su sede.")
-  }
+  const deleteRole = (id: number) =>
+    run((token) => api.roles.delete(id, token), "El rol se eliminó.")
 
-  function updateBarbero(id: number, changes: BarberoUpdate) {
-    const branch = barberias.find((item) => item.id_barberia === changes.id_barberia)
-    setBarberos((current) => current.map((item) => item.id_barbero === id
-      ? { ...item, ...changes, ...(branch ? { barberia_nombre: branch.nombre } : {}) }
-      : item,
-    ))
-    notify("El perfil del barbero se actualizó.")
-  }
+  const updateAppointment = (id: number, status: EstadoCita) =>
+    run(
+      (token) => api.citas.updateEstado(id, status, token),
+      status === "Atendida" ? "Cita marcada como atendida." : "La cita se marcó como no asistida.",
+    )
 
-  function deleteBarbero(id: number) {
-    setBarberos((current) => current.filter((item) => item.id_barbero !== id))
-    notify("El perfil del barbero se eliminó.")
-  }
-
-  function createServicio(body: ServicioCreate) {
-    const newService: Servicio = { ...body, id_servicio: nextId(servicios, "id_servicio") }
-    setServicios((current) => [...current, newService])
-    notify("El servicio se agregó a la carta.")
-  }
-
-  function createHorario(body: HorarioCreate) {
-    const newSchedule: Horario = { ...body, id_horario: nextId(horarios, "id_horario") }
-    setHorarios((current) => [...current, newSchedule])
-    notify("El horario se agregó a la sede.")
-  }
-
-  async function createAppointment(body: CitaCreate) {
-    if (apiToken) {
-      try {
-        const created = await api.citas.create(body, apiToken)
-        setCitas((current) => [...current, created])
-        notify("Cita agendada exitosamente en el sistema.")
-        return
-      } catch (err) {
-        console.error("Error al registrar cita en backend:", err)
-      }
-    }
-    const newAppointment: Cita = {
-      ...body,
-      id_cita: nextId(citas, "id_cita"),
-      estado: "Pendiente",
-    }
-    setCitas((current) => [...current, newAppointment])
-    notify("Cita agendada. Quedó pendiente de confirmación.")
-  }
-
-  function createUsuario(body: UsuarioCreate) {
-    const idUsuario = nextId(usuarios, "id_usuario")
-    const newUser: UsuarioGestion = {
-      ...body,
-      id_usuario: idUsuario,
-      password: null,
-      ultimo_login: null,
-    }
-    setUsuarios((current) => [...current, newUser])
-    if (body.rol === "Cliente") {
-      setClientes((current) => [...current, {
-        id_cliente: nextId(clientes, "id_cliente"),
-        id_usuario: idUsuario,
-        fecha_registro: new Date().toISOString().slice(0, 10),
-        nombre: body.nombre,
-        correo: body.correo,
-        telefono: body.telefono,
-        estado: body.estado,
-      }])
-    }
-    notify("El usuario se creó en la maqueta.")
-  }
-
-  function updateUsuario(id: number, changes: UsuarioUpdate) {
-    setUsuarios((current) => current.map((item) => item.id_usuario === id ? { ...item, ...changes, password: null } : item))
-    setClientes((current) => current.map((item) => {
-      const account = usuarios.find((usuario) => usuario.id_usuario === item.id_usuario)
-      if (account?.id_usuario !== id) return item
-      return { ...item, nombre: changes.nombre ?? item.nombre, correo: changes.correo ?? item.correo, telefono: changes.telefono ?? item.telefono, estado: changes.estado ?? item.estado }
-    }))
-    setBarberos((current) => current.map((item) => {
-      if (item.id_usuario !== id) return item
-      return {
-        ...item,
-        barbero_nombre: changes.nombre ?? item.barbero_nombre,
-        barbero_correo: changes.correo ?? item.barbero_correo,
-        barbero_telefono: changes.telefono ?? item.barbero_telefono,
-      }
-    }))
-    notify("La cuenta se actualizó.")
-  }
-
-  function deleteUsuario(id: number) {
-    setUsuarios((current) => current.filter((item) => item.id_usuario !== id))
-    const client = clientes.find((item) => item.id_usuario === id)
-    if (client) setClientes((current) => current.filter((item) => item.id_usuario !== id))
-    const barber = barberos.find((item) => item.id_usuario === id)
-    if (barber) setBarberos((current) => current.filter((item) => item.id_usuario !== id))
-    notify("La cuenta se eliminó de la maqueta.")
-  }
-
-  function createRole(body: RolCreate) {
-    if (roles.some((role) => role.nombre.toLowerCase() === body.nombre.toLowerCase())) {
-      notify("Ya existe un rol con ese nombre.", true)
-      return
-    }
-    setRoles((current) => [...current, { ...body, id_rol: nextId(roles, "id_rol") }])
-    notify("El rol se agregó al catálogo.")
-  }
-
-  function updateRole(id: number, changes: Partial<RolCatalogo>) {
-    setRoles((current) => current.map((item) => item.id_rol === id ? { ...item, ...changes } : item))
-    notify("El rol se actualizó.")
-  }
-
-  function deleteRole(id: number) {
-    if (usuarios.some((usuario) => usuario.id_rol === id)) {
-      notify("No se puede eliminar un rol que tiene cuentas asociadas.", true)
-      return
-    }
-    setRoles((current) => current.filter((item) => item.id_rol !== id))
-    notify("El rol se eliminó.")
-  }
-
-  function updateAppointment(id: number, status: EstadoCita) {
-    setCitas((current) => current.map((item) => item.id_cita === id ? { ...item, estado: status } : item))
-    notify(status === "Atendida" ? "Cita marcada como atendida." : "La cita se marcó como no asistida.")
-  }
-
-  function updateProfile(changes: { nombre: string; telefono: string }) {
+  async function updateProfile(changes: { nombre: string; telefono: string }) {
     if (!user) return
-    setUser((current) => current ? { ...current, ...changes } : current)
-    setUsuarios((current) => current.map((item) => item.id_usuario === user.id_usuario ? { ...item, ...changes } : item))
-    setClientes((current) => current.map((item) => item.id_usuario === user.id_usuario ? { ...item, ...changes } : item))
-    setBarberos((current) => current.map((item) => item.id_usuario === user.id_usuario ? {
-      ...item,
-      barbero_nombre: changes.nombre,
-      barbero_telefono: changes.telefono,
-    } : item))
-    notify("Tu perfil se actualizó.")
+    await updateUsuario(user.id_usuario, changes)
+  }
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <LoaderCircle className="size-6 animate-spin text-primary" aria-label="Cargando" />
+      </div>
+    )
   }
 
   return (
@@ -475,13 +345,19 @@ export function BarberiaApp() {
       <SiteHeader
         mode={mode}
         user={user}
-        apiSession={Boolean(apiToken)}
         onModeChange={handleModeChange}
         onLogin={() => setAuthOpen(true)}
         onLogout={handleLogout}
         onHome={() => setMode("public")}
         onBook={openBooking}
       />
+
+      {loadingData ? (
+        <p role="status" className="flex items-center justify-center gap-2 px-4 py-2 text-xs text-muted-foreground">
+          <LoaderCircle className="size-3.5 animate-spin text-primary" />
+          Cargando información. El servidor puede tardar hasta un minuto en despertar.
+        </p>
+      ) : null}
 
       {mode === "public" ? (
         <PublicHome
@@ -496,6 +372,7 @@ export function BarberiaApp() {
 
       {mode === "Cliente" && user?.rol === "Cliente" ? (
         <ClientPanel
+          key={user.id_usuario}
           user={user}
           initialSection={clientInitialSection}
           barberias={barberias}

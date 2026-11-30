@@ -1,5 +1,21 @@
 const { pool } = require("../db");
 const bcrypt = require("bcryptjs");
+const { crearError, transaccion } = require("../utils");
+
+// El login busca el correo en minúsculas, así que se guarda igual
+const normalizar = (correo) => (correo ? correo.toLowerCase().trim() : correo);
+
+// Todo usuario con rol Cliente necesita su fila en la tabla clientes
+async function asegurarPerfilCliente(db, id_usuario) {
+  await db.query(
+    `INSERT INTO clientes (id_usuario)
+     SELECT u.id_usuario FROM usuarios u
+     INNER JOIN roles r ON r.id_rol = u.id_rol
+     WHERE u.id_usuario = $1 AND r.nombre = 'Cliente'
+     ON CONFLICT (id_usuario) DO NOTHING`,
+    [id_usuario]
+  );
+}
 
 async function obtenerTodos() {
   const { rows } = await pool.query(
@@ -22,15 +38,21 @@ async function obtenerPorId(id) {
   return rows[0] || null;
 }
 
-async function crear({ id_rol, nombre, correo, telefono, password }) {
+async function crear({ id_rol, nombre, correo, telefono, password, estado }) {
+  if (!id_rol || !nombre || !correo || !password) {
+    throw crearError(400, "Rol, nombre, correo y contraseña son obligatorios");
+  }
   const hashedPassword = await bcrypt.hash(password, 10);
-  const { rows } = await pool.query(
-    `INSERT INTO usuarios (id_rol, nombre, correo, telefono, password)
-     VALUES ($1, $2, $3, $4, $5)
-     RETURNING id_usuario, id_rol, nombre, correo, telefono, estado, created_at`,
-    [id_rol, nombre, correo, telefono, hashedPassword]
-  );
-  return rows[0];
+  return transaccion(pool, async (db) => {
+    const { rows } = await db.query(
+      `INSERT INTO usuarios (id_rol, nombre, correo, telefono, password, estado)
+       VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'Activo')::estado_usuario)
+       RETURNING id_usuario, id_rol, nombre, correo, telefono, estado, created_at`,
+      [id_rol, nombre, normalizar(correo), telefono, hashedPassword, estado]
+    );
+    await asegurarPerfilCliente(db, rows[0].id_usuario);
+    return rows[0];
+  });
 }
 
 async function actualizar(id, { id_rol, nombre, correo, telefono, password, estado }) {
@@ -39,27 +61,46 @@ async function actualizar(id, { id_rol, nombre, correo, telefono, password, esta
     hashedPassword = await bcrypt.hash(password, 10);
   }
 
-  const { rows } = await pool.query(
-    `UPDATE usuarios
-     SET id_rol = COALESCE($1, id_rol),
-         nombre = COALESCE($2, nombre),
-         correo = COALESCE($3, correo),
-         telefono = COALESCE($4, telefono),
-         password = COALESCE($5, password),
-         estado = COALESCE($6, estado)
-     WHERE id_usuario = $7
-     RETURNING id_usuario, id_rol, nombre, correo, telefono, estado, created_at, ultimo_login`,
-    [id_rol, nombre, correo, telefono, hashedPassword, estado, id]
-  );
-  return rows[0] || null;
+  return transaccion(pool, async (db) => {
+    const { rows } = await db.query(
+      `UPDATE usuarios
+       SET id_rol = COALESCE($1, id_rol),
+           nombre = COALESCE($2, nombre),
+           correo = COALESCE($3, correo),
+           telefono = COALESCE($4, telefono),
+           password = COALESCE($5, password),
+           estado = COALESCE($6, estado)
+       WHERE id_usuario = $7
+       RETURNING id_usuario, id_rol, nombre, correo, telefono, estado, created_at, ultimo_login`,
+      [id_rol, nombre, normalizar(correo), telefono, hashedPassword, estado, id]
+    );
+    if (!rows[0]) return null;
+    await asegurarPerfilCliente(db, id);
+    return rows[0];
+  });
 }
 
+// Elimina la cuenta junto con sus citas y su perfil de cliente o barbero
 async function eliminar(id) {
-  const { rows } = await pool.query(
-    "DELETE FROM usuarios WHERE id_usuario = $1 RETURNING id_usuario, nombre, correo",
-    [id]
-  );
-  return rows[0] || null;
+  return transaccion(pool, async (db) => {
+    const sedes = await db.query("SELECT 1 FROM barberias WHERE id_admin = $1", [id]);
+    if (sedes.rowCount > 0) {
+      throw crearError(409, "Este usuario administra una barbería y no se puede eliminar");
+    }
+    await db.query(
+      `DELETE FROM citas
+       WHERE id_cliente IN (SELECT id_cliente FROM clientes WHERE id_usuario = $1)
+          OR id_barbero IN (SELECT id_barbero FROM barberos WHERE id_usuario = $1)`,
+      [id]
+    );
+    await db.query("DELETE FROM clientes WHERE id_usuario = $1", [id]);
+    await db.query("DELETE FROM barberos WHERE id_usuario = $1", [id]);
+    const { rows } = await db.query(
+      "DELETE FROM usuarios WHERE id_usuario = $1 RETURNING id_usuario, nombre, correo",
+      [id]
+    );
+    return rows[0] || null;
+  });
 }
 
 module.exports = {

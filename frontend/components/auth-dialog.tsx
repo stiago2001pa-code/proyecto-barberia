@@ -38,6 +38,7 @@ export function AuthDialog({
     setPending(true)
     try {
       await onLogin(loginForm)
+      setLoginForm({ correo: "", password: "" })
     } catch (err) {
       setError(err instanceof Error ? err.message : "Credenciales inválidas. Verifica tu correo y contraseña.")
     } finally {
@@ -51,6 +52,7 @@ export function AuthDialog({
     setPending(true)
     try {
       await onRegister(registerForm)
+      setRegisterForm({ nombre: "", correo: "", telefono: "", password: "" })
     } catch (err) {
       setError(err instanceof Error ? err.message : "No fue posible crear la cuenta.")
     } finally {

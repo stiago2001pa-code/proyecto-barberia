@@ -27,7 +27,7 @@ function verificarToken(req, res, next) {
     if (error.name === "TokenExpiredError") {
       return res.status(401).json({ error: "El token ha expirado. Por favor inicia sesión nuevamente." });
     }
-    return res.status(403).json({ error: "Token inválido o corrupto." });
+    return res.status(401).json({ error: "Token inválido o corrupto." });
   }
 }
 

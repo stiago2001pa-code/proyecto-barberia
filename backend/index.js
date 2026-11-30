@@ -8,6 +8,8 @@ const usuariosService = require("./services/usuariosService");
 const barberiasService = require("./services/barberiasService");
 const clientesService = require("./services/clientesService");
 const barberosService = require("./services/barberosService");
+const citasService = require("./services/citasService");
+const { responderError } = require("./utils");
 const { verificarToken, autorizarRoles } = require("./middlewares/authMiddleware");
 
 const app = express();
@@ -31,7 +33,7 @@ async function listar(res, sql) {
     const { rows } = await pool.query(sql);
     res.json(rows);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 }
 
@@ -40,7 +42,7 @@ async function crear(res, sql, valores) {
     const { rows } = await pool.query(sql, valores);
     res.status(201).json(rows[0]);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 }
 
@@ -56,7 +58,7 @@ app.post("/auth/registro", async (req, res) => {
     const data = await authService.registro(req.body);
     res.status(201).json(data);
   } catch (error) {
-    res.status(error.status || 500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -66,7 +68,7 @@ app.post("/auth/login", async (req, res) => {
     const data = await authService.login(correo, password);
     res.json(data);
   } catch (error) {
-    res.status(error.status || 500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -78,7 +80,7 @@ app.get("/auth/perfil", verificarToken, async (req, res) => {
     }
     res.json({ usuario: perfil });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -90,7 +92,7 @@ app.get("/roles", async (_req, res) => {
     const roles = await rolesService.obtenerTodos();
     res.json(roles);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -100,7 +102,7 @@ app.get("/roles/:id", async (req, res) => {
     if (!rol) return res.status(404).json({ mensaje: "Rol no encontrado" });
     res.json(rol);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -109,7 +111,7 @@ app.post("/roles", verificarToken, autorizarRoles("Administrador"), async (req, 
     const nuevoRol = await rolesService.crear(req.body);
     res.status(201).json(nuevoRol);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -119,7 +121,7 @@ app.put("/roles/:id", verificarToken, autorizarRoles("Administrador"), async (re
     if (!rolActualizado) return res.status(404).json({ mensaje: "Rol no encontrado" });
     res.json(rolActualizado);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -129,7 +131,7 @@ app.delete("/roles/:id", verificarToken, autorizarRoles("Administrador"), async 
     if (!rolEliminado) return res.status(404).json({ mensaje: "Rol no encontrado" });
     res.json({ mensaje: "Rol eliminado con éxito", rol: rolEliminado });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -141,7 +143,7 @@ app.get("/usuarios", verificarToken, autorizarRoles("Administrador"), async (_re
     const usuarios = await usuariosService.obtenerTodos();
     res.json(usuarios);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -155,7 +157,7 @@ app.get("/usuarios/:id", verificarToken, async (req, res) => {
     if (!usuario) return res.status(404).json({ mensaje: "Usuario no encontrado" });
     res.json(usuario);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -164,7 +166,7 @@ app.post("/usuarios", verificarToken, autorizarRoles("Administrador"), async (re
     const nuevoUsuario = await usuariosService.crear(req.body);
     res.status(201).json(nuevoUsuario);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -174,21 +176,31 @@ app.put("/usuarios/:id", verificarToken, async (req, res) => {
     if (req.usuario.rol !== "Administrador" && req.usuario.id_usuario !== parseInt(req.params.id)) {
       return res.status(403).json({ error: "No tienes permiso para modificar este usuario" });
     }
-    const usuarioActualizado = await usuariosService.actualizar(req.params.id, req.body);
+    let cambios = req.body;
+    if (req.usuario.rol !== "Administrador") {
+      const { nombre, telefono, password } = req.body;
+      cambios = { nombre, telefono, password };
+    } else if (req.usuario.id_usuario === parseInt(req.params.id)) {
+      cambios = { ...req.body, id_rol: undefined, estado: undefined };
+    }
+    const usuarioActualizado = await usuariosService.actualizar(req.params.id, cambios);
     if (!usuarioActualizado) return res.status(404).json({ mensaje: "Usuario no encontrado" });
     res.json(usuarioActualizado);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
 app.delete("/usuarios/:id", verificarToken, autorizarRoles("Administrador"), async (req, res) => {
   try {
+    if (req.usuario.id_usuario === parseInt(req.params.id)) {
+      return res.status(409).json({ error: "No puedes eliminar tu propia cuenta" });
+    }
     const usuarioEliminado = await usuariosService.eliminar(req.params.id);
     if (!usuarioEliminado) return res.status(404).json({ mensaje: "Usuario no encontrado" });
     res.json({ mensaje: "Usuario eliminado con éxito", usuario: usuarioEliminado });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -200,7 +212,7 @@ app.get("/barberias", async (_req, res) => {
     const barberias = await barberiasService.obtenerTodos();
     res.json(barberias);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -210,7 +222,7 @@ app.get("/barberias/:id", async (req, res) => {
     if (!barberia) return res.status(404).json({ mensaje: "Barbería no encontrada" });
     res.json(barberia);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -219,7 +231,7 @@ app.post("/barberias", verificarToken, autorizarRoles("Administrador"), async (r
     const nuevaBarberia = await barberiasService.crear(req.body);
     res.status(201).json(nuevaBarberia);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -229,7 +241,7 @@ app.put("/barberias/:id", verificarToken, autorizarRoles("Administrador"), async
     if (!barberiaActualizada) return res.status(404).json({ mensaje: "Barbería no encontrada" });
     res.json(barberiaActualizada);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -239,7 +251,7 @@ app.delete("/barberias/:id", verificarToken, autorizarRoles("Administrador"), as
     if (!barberiaEliminada) return res.status(404).json({ mensaje: "Barbería no encontrada" });
     res.json({ mensaje: "Barbería eliminada con éxito", barberia: barberiaEliminada });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -251,17 +263,17 @@ app.get("/clientes", verificarToken, autorizarRoles("Administrador", "Barbero"),
     const clientes = await clientesService.obtenerTodos();
     res.json(clientes);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
-app.get("/clientes/:id", verificarToken, async (req, res) => {
+app.get("/clientes/:id", verificarToken, autorizarRoles("Administrador", "Barbero"), async (req, res) => {
   try {
     const cliente = await clientesService.obtenerPorId(req.params.id);
     if (!cliente) return res.status(404).json({ mensaje: "Cliente no encontrado" });
     res.json(cliente);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -270,7 +282,7 @@ app.post("/clientes", verificarToken, autorizarRoles("Administrador"), async (re
     const nuevoCliente = await clientesService.crear(req.body);
     res.status(201).json(nuevoCliente);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -280,7 +292,7 @@ app.put("/clientes/:id", verificarToken, autorizarRoles("Administrador"), async 
     if (!clienteActualizado) return res.status(404).json({ mensaje: "Cliente no encontrado" });
     res.json(clienteActualizado);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -290,7 +302,7 @@ app.delete("/clientes/:id", verificarToken, autorizarRoles("Administrador"), asy
     if (!clienteEliminado) return res.status(404).json({ mensaje: "Cliente no encontrado" });
     res.json({ mensaje: "Cliente eliminado con éxito", cliente: clienteEliminado });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -302,7 +314,7 @@ app.get("/barberos", async (_req, res) => {
     const barberos = await barberosService.obtenerTodos();
     res.json(barberos);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -312,7 +324,7 @@ app.get("/barberos/:id", async (req, res) => {
     if (!barbero) return res.status(404).json({ mensaje: "Barbero no encontrado" });
     res.json(barbero);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -321,17 +333,26 @@ app.post("/barberos", verificarToken, autorizarRoles("Administrador"), async (re
     const nuevoBarbero = await barberosService.crear(req.body);
     res.status(201).json(nuevoBarbero);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
 app.put("/barberos/:id", verificarToken, autorizarRoles("Administrador", "Barbero"), async (req, res) => {
   try {
-    const barberoActualizado = await barberosService.actualizar(req.params.id, req.body);
+    let cambios = req.body;
+    if (req.usuario.rol === "Barbero") {
+      const actual = await barberosService.obtenerPorId(req.params.id);
+      if (actual && actual.id_usuario !== req.usuario.id_usuario) {
+        return res.status(403).json({ error: "Solo puedes modificar tu propio perfil" });
+      }
+      const { especialidad, estado } = req.body;
+      cambios = { especialidad, estado };
+    }
+    const barberoActualizado = await barberosService.actualizar(req.params.id, cambios);
     if (!barberoActualizado) return res.status(404).json({ mensaje: "Barbero no encontrado" });
     res.json(barberoActualizado);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -341,7 +362,7 @@ app.delete("/barberos/:id", verificarToken, autorizarRoles("Administrador"), asy
     if (!barberoEliminado) return res.status(404).json({ mensaje: "Barbero no encontrado" });
     res.json({ mensaje: "Barbero eliminado con éxito", barbero: barberoEliminado });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
@@ -365,8 +386,22 @@ app.post("/servicios", verificarToken, autorizarRoles("Administrador"), (req, re
 // ==========================================
 app.get("/horarios", (_req, res) => listar(res, "SELECT * FROM horarios ORDER BY id_horario"));
 
-app.post("/horarios", verificarToken, autorizarRoles("Administrador"), (req, res) => {
+app.post("/horarios", verificarToken, autorizarRoles("Administrador"), async (req, res) => {
   const { id_barberia, dia_semana, hora_apertura, hora_cierre } = req.body;
+  if (hora_apertura >= hora_cierre) {
+    return res.status(400).json({ error: "La hora de cierre debe ser posterior a la de apertura" });
+  }
+  try {
+    const repetido = await pool.query(
+      "SELECT 1 FROM horarios WHERE id_barberia = $1 AND dia_semana = $2",
+      [id_barberia, dia_semana]
+    );
+    if (repetido.rowCount > 0) {
+      return res.status(409).json({ error: "Esa sede ya tiene un horario para ese día" });
+    }
+  } catch (error) {
+    return responderError(res, error);
+  }
   return crear(
     res,
     `INSERT INTO horarios (id_barberia, dia_semana, hora_apertura, hora_cierre)
@@ -380,43 +415,26 @@ app.post("/horarios", verificarToken, autorizarRoles("Administrador"), (req, res
 // ==========================================
 app.get("/citas", verificarToken, async (req, res) => {
   try {
-    // Si es Administrador: ve todas las citas
-    // Si es Barbero: ve solo las citas asignadas a su barbero
-    // Si es Cliente: ve solo sus citas
-    let sql = "SELECT * FROM citas ORDER BY fecha DESC, hora DESC";
-    let params = [];
-
-    if (req.usuario.rol === "Barbero" && req.usuario.id_barbero) {
-      sql = "SELECT * FROM citas WHERE id_barbero = $1 ORDER BY fecha DESC, hora DESC";
-      params = [req.usuario.id_barbero];
-    } else if (req.usuario.rol === "Cliente" && req.usuario.id_cliente) {
-      sql = "SELECT * FROM citas WHERE id_cliente = $1 ORDER BY fecha DESC, hora DESC";
-      params = [req.usuario.id_cliente];
-    }
-
-    const { rows } = await pool.query(sql, params);
-    res.json(rows);
+    res.json(await citasService.listar(req.usuario));
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    responderError(res, error);
   }
 });
 
-app.post("/citas", verificarToken, (req, res) => {
-  const { id_barberia, id_barbero, id_servicio, fecha, hora, observaciones } = req.body;
-  
-  // Si el usuario logueado es Cliente, se puede usar directamente su id_cliente
-  const id_cliente = req.usuario.id_cliente || req.body.id_cliente;
-
-  if (!id_cliente) {
-    return res.status(400).json({ error: "id_cliente es obligatorio para registrar una cita" });
+app.post("/citas", verificarToken, autorizarRoles("Administrador", "Cliente"), async (req, res) => {
+  try {
+    res.status(201).json(await citasService.crear(req.usuario, req.body));
+  } catch (error) {
+    responderError(res, error);
   }
+});
 
-  return crear(
-    res,
-    `INSERT INTO citas (id_barberia, id_cliente, id_barbero, id_servicio, fecha, hora, observaciones)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-    [id_barberia, id_cliente, id_barbero, id_servicio, fecha, hora, observaciones]
-  );
+app.put("/citas/:id", verificarToken, autorizarRoles("Administrador", "Barbero"), async (req, res) => {
+  try {
+    res.json(await citasService.cambiarEstado(req.usuario, req.params.id, req.body.estado));
+  } catch (error) {
+    responderError(res, error);
+  }
 });
 
 async function iniciar() {
