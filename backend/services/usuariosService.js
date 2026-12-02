@@ -1,6 +1,6 @@
 const { pool } = require("../db");
 const bcrypt = require("bcryptjs");
-const { crearError, transaccion } = require("../utils");
+const { crearError, transaccion, crearFiltros, sinTildes, patronBusqueda, respuestaPaginada } = require("../utils");
 
 // El login busca el correo en minúsculas, así que se guarda igual
 const normalizar = (correo) => (correo ? correo.toLowerCase().trim() : correo);
@@ -25,6 +25,37 @@ async function obtenerTodos() {
      ORDER BY u.id_usuario`
   );
   return rows;
+}
+
+// Una página de usuarios con búsqueda y filtros resueltos en la base de datos
+async function obtenerPagina(paginacion, { buscar, id_rol, rol, estado, sin_perfil_barbero }) {
+  const filtros = crearFiltros();
+  if (buscar && String(buscar).trim()) filtros.agregar(`(${sinTildes("u.nombre")} LIKE ? OR lower(u.correo) LIKE ?)`, patronBusqueda(buscar));
+  if (id_rol) filtros.agregar("u.id_rol = ?", parseInt(id_rol, 10) || 0);
+  if (rol) filtros.agregar("r.nombre = ?", String(rol));
+  if (estado) filtros.agregar("u.estado::text = ?", String(estado));
+  if (sin_perfil_barbero === "1" || sin_perfil_barbero === "true") {
+    filtros.agregar("NOT EXISTS (SELECT 1 FROM barberos b WHERE b.id_usuario = u.id_usuario)");
+  }
+  const desde = `FROM usuarios u LEFT JOIN roles r ON u.id_rol = r.id_rol ${filtros.where()}`;
+  const n = filtros.valores.length;
+  const [conteo, pagina] = await Promise.all([
+    pool.query(`SELECT COUNT(*)::int AS total ${desde}`, filtros.valores),
+    pool.query(
+      `SELECT u.id_usuario, u.id_rol, r.nombre AS rol, u.nombre, u.correo, u.telefono, u.estado, u.created_at, u.ultimo_login
+       ${desde}
+       ORDER BY u.id_usuario
+       LIMIT $${n + 1} OFFSET $${n + 2}`,
+      [...filtros.valores, paginacion.limite, paginacion.offset]
+    ),
+  ]);
+  return respuestaPaginada(pagina.rows, conteo.rows[0].total, paginacion);
+}
+
+// Total de cuentas y cuántas hay por rol, para los contadores del panel
+async function resumen() {
+  const { rows } = await pool.query("SELECT id_rol, COUNT(*)::int AS total FROM usuarios GROUP BY id_rol ORDER BY id_rol");
+  return { total: rows.reduce((suma, fila) => suma + fila.total, 0), por_rol: rows };
 }
 
 async function obtenerPorId(id) {
@@ -105,6 +136,8 @@ async function eliminar(id) {
 
 module.exports = {
   obtenerTodos,
+  obtenerPagina,
+  resumen,
   obtenerPorId,
   crear,
   actualizar,

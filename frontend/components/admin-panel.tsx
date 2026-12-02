@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
 import {
   CalendarDays,
   CalendarRange,
@@ -15,7 +15,7 @@ import {
 } from "lucide-react"
 import { AppointmentCalendar } from "@/components/appointment-calendar"
 import { AppointmentTable } from "@/components/appointment-table"
-import { normalizeText, Pager, usePagination } from "@/components/pagination"
+import { normalizeText, Pager, useDebouncedValue, useRemoteData } from "@/components/pagination"
 import { DashboardLayout, type DashboardNavItem } from "@/components/dashboard-layout"
 import { FormInput, FormSelect, FormTextarea } from "@/components/form-controls"
 import { MetricCard } from "@/components/metric-card"
@@ -61,6 +61,7 @@ import type {
   UsuarioGestion,
   UsuarioUpdate,
 } from "@/lib/api"
+import { api } from "@/lib/api"
 import { formatCurrency, formatDate, formatTime, todayKey } from "@/lib/format"
 
 interface AdminPanelProps {
@@ -70,8 +71,11 @@ interface AdminPanelProps {
   barberos: Barbero[]
   servicios: Servicio[]
   horarios: Horario[]
-  usuarios: UsuarioGestion[]
   clientes: Cliente[]
+  // Usuarios y la tabla de clientes se piden por páginas a la API con este token
+  token: string
+  dataVersion: number
+  onLoadError: (error: unknown) => void
   citas: Cita[]
   roles: RolCatalogo[]
   onCreateBarberia: (body: BarberiaCreate) => void
@@ -109,6 +113,7 @@ const nav: DashboardNavItem[] = [
 ]
 
 const emptyValues: FormValues = {}
+const PAGE_SIZE = 20
 
 export function AdminPanel({
   userId,
@@ -117,8 +122,10 @@ export function AdminPanel({
   barberos,
   servicios,
   horarios,
-  usuarios,
   clientes,
+  token,
+  dataVersion,
+  onLoadError,
   citas,
   roles,
   onCreateBarberia,
@@ -151,16 +158,55 @@ export function AdminPanel({
 
   const todayAppointments = citas.filter((cita) => cita.fecha === todayKey())
   const availableBarbers = barberos.filter((barbero) => barbero.estado === "Disponible")
-  const filteredUsers = useMemo(() => usuarios.filter((usuario) =>
-    (roleFilter === "todas" || usuario.id_rol === Number(roleFilter)) &&
-    (userStateFilter === "todos" || usuario.estado === userStateFilter) &&
-    normalizeText(`${usuario.nombre} ${usuario.correo}`).includes(normalizeText(search)),
-  ), [usuarios, roleFilter, userStateFilter, search])
-  const filteredClients = useMemo(() => clientes.filter((cliente) =>
-    normalizeText(`${cliente.nombre} ${cliente.correo}`).includes(normalizeText(search)),
-  ), [clientes, search])
-  const userPages = usePagination(filteredUsers)
-  const clientPages = usePagination(filteredClients)
+  // Tablas de usuarios y clientes: la búsqueda, los filtros y la página los resuelve la API
+  const debouncedSearch = useDebouncedValue(search.trim())
+  // Cada página recuerda la búsqueda a la que pertenece: si la búsqueda cambia, se vuelve a la 1
+  // en el mismo render, sin pedir antes la página 1 con el texto anterior
+  const [userPageState, setUserPageState] = useState({ search: "", page: 1 })
+  const [clientPageState, setClientPageState] = useState({ search: "", page: 1 })
+  const userPage = userPageState.search === debouncedSearch ? userPageState.page : 1
+  const clientPage = clientPageState.search === debouncedSearch ? clientPageState.page : 1
+  const setUserPage = (page: number) => setUserPageState({ search: debouncedSearch, page })
+  const setClientPage = (page: number) => setClientPageState({ search: debouncedSearch, page })
+  const userFilters = {
+    pagina: userPage,
+    limite: PAGE_SIZE,
+    buscar: debouncedSearch,
+    id_rol: roleFilter === "todas" ? undefined : Number(roleFilter),
+    estado: userStateFilter === "todos" ? undefined : userStateFilter,
+  }
+  const clientFilters = { pagina: clientPage, limite: PAGE_SIZE, buscar: debouncedSearch }
+  const showingUsers = active === "usuarios" && userView === "usuarios"
+  const showingClients = active === "usuarios" && userView === "clientes"
+  const userQuery = useRemoteData(
+    showingUsers && token ? `${JSON.stringify(userFilters)}|${dataVersion}` : null,
+    () => api.usuarios.page(userFilters, token),
+    onLoadError,
+  )
+  const clientQuery = useRemoteData(
+    showingClients && token ? `${JSON.stringify(clientFilters)}|${dataVersion}` : null,
+    () => api.clientes.page(clientFilters, token),
+    onLoadError,
+  )
+  const userSummary = useRemoteData(
+    (active === "usuarios" || active === "roles") && token ? `resumen|${dataVersion}` : null,
+    () => api.usuarios.resumen(token),
+    onLoadError,
+  )
+  const userRows = userQuery.data?.datos ?? []
+  const clientRows = clientQuery.data?.datos ?? []
+  // Si al borrar se vacía la última página, vuelve a la última que tenga datos
+  const lastUserPage = userQuery.data?.totalPaginas ?? 1
+  const lastClientPage = clientQuery.data?.totalPaginas ?? 1
+  useEffect(() => {
+    if (userQuery.data && userPage > lastUserPage) setUserPage(lastUserPage)
+  }, [userQuery.data, userPage, lastUserPage])
+  useEffect(() => {
+    if (clientQuery.data && clientPage > lastClientPage) setClientPage(lastClientPage)
+  }, [clientQuery.data, clientPage, lastClientPage])
+  const userPages = { page: userPage, totalPages: lastUserPage, total: userQuery.data?.total ?? 0, setPage: setUserPage }
+  const clientPages = { page: clientPage, totalPages: lastClientPage, total: clientQuery.data?.total ?? 0, setPage: setClientPage }
+  const accountsByRole = new Map((userSummary.data?.por_rol ?? []).map((item) => [item.id_rol, item.total]))
   const sortedAppointments = useMemo(() => [...citas].sort((a, b) => `${b.fecha}T${b.hora}`.localeCompare(`${a.fecha}T${a.hora}`)), [citas])
   // El selector de cliente muestra como máximo 50 coincidencias
   const clientMatches = clientes
@@ -172,9 +218,13 @@ export function AdminPanel({
   const formBranchId = Number(form.id_barberia) || barberias[0]?.id_barberia || 0
   const branchServices = servicios.filter((servicio) => servicio.id_barberia === formBranchId && servicio.estado === "Activo")
   const branchBarbers = barberos.filter((barbero) => barbero.id_barberia === formBranchId && barbero.estado === "Disponible")
-  const eligibleBarberUsers = usuarios.filter((usuario) =>
-    usuario.rol === "Barbero" && !barberos.some((barbero) => barbero.id_usuario === usuario.id_usuario),
+  // Usuarios con rol Barbero que todavía no tienen perfil, para "Agregar barbero"
+  const eligibleQuery = useRemoteData(
+    active === "barberos" && token ? `elegibles|${dataVersion}` : null,
+    () => api.usuarios.page({ pagina: 1, limite: 100, rol: "Barbero", sin_perfil_barbero: true }, token),
+    onLoadError,
   )
+  const eligibleBarberUsers: UsuarioGestion[] = eligibleQuery.data?.datos ?? []
 
   const title = active === "calendario" ? "Calendario de citas" :
     active === "barberias" ? "Nuestras sedes" :
@@ -586,7 +636,7 @@ export function AdminPanel({
                   </TableBody>
                 </Table>
               </div>
-              {!eligibleBarberUsers.length ? <p className="border-t border-white/8 px-4 py-3 text-xs text-muted-foreground">Todos los usuarios con rol Barbero ya tienen un perfil asociado.</p> : null}
+              {eligibleQuery.data && !eligibleBarberUsers.length ? <p className="border-t border-white/8 px-4 py-3 text-xs text-muted-foreground">Todos los usuarios con rol Barbero ya tienen un perfil asociado.</p> : null}
             </div>
           </div>
         ) : null}
@@ -646,22 +696,22 @@ export function AdminPanel({
               {userView === "usuarios" ? <Button onClick={() => openNew("usuario")}><UsersRound data-icon="inline-start" />Crear usuario</Button> : null}
             </div>
             <div className="flex flex-wrap gap-2 border-b border-white/8 pb-3">
-              <Button size="sm" variant={userView === "usuarios" ? "secondary" : "ghost"} onClick={() => setUserView("usuarios")}>Usuarios · {usuarios.length}</Button>
-              <Button size="sm" variant={userView === "clientes" ? "secondary" : "ghost"} onClick={() => setUserView("clientes")}>Clientes · {clientes.length}</Button>
+              <Button size="sm" variant={userView === "usuarios" ? "secondary" : "ghost"} onClick={() => setUserView("usuarios")}>Usuarios · {(userSummary.data?.total ?? 0).toLocaleString("es-CO")}</Button>
+              <Button size="sm" variant={userView === "clientes" ? "secondary" : "ghost"} onClick={() => setUserView("clientes")}>Clientes · {clientes.length.toLocaleString("es-CO")}</Button>
             </div>
-            <FormInput id="user-search" label="Buscar" placeholder="Nombre o correo" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <FormInput id="user-search" label="Buscar" placeholder={userView === "clientes" ? "Nombre, correo o teléfono" : "Nombre o correo"} value={search} onChange={(event) => setSearch(event.target.value)} />
             {userView === "usuarios" ? (
               <>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <FormSelect id="user-role-filter" label="Filtrar por rol" options={[{ value: "todas", label: "Todos los roles" }, ...roles.map((role) => ({ value: String(role.id_rol), label: role.nombre }))]} value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} />
-                  <FormSelect id="user-state-filter" label="Filtrar por estado" options={[{ value: "todos", label: "Todos los estados" }, { value: "Activo", label: "Activo" }, { value: "Inactivo", label: "Inactivo" }]} value={userStateFilter} onChange={(event) => setUserStateFilter(event.target.value)} />
+                  <FormSelect id="user-role-filter" label="Filtrar por rol" options={[{ value: "todas", label: "Todos los roles" }, ...roles.map((role) => ({ value: String(role.id_rol), label: role.nombre }))]} value={roleFilter} onChange={(event) => { setRoleFilter(event.target.value); setUserPage(1) }} />
+                  <FormSelect id="user-state-filter" label="Filtrar por estado" options={[{ value: "todos", label: "Todos los estados" }, { value: "Activo", label: "Activo" }, { value: "Inactivo", label: "Inactivo" }]} value={userStateFilter} onChange={(event) => { setUserStateFilter(event.target.value); setUserPage(1) }} />
                 </div>
-                <div className="overflow-hidden rounded-xl border border-white/8 bg-background/30">
+                <div className={`overflow-hidden rounded-xl border border-white/8 bg-background/30 transition-opacity ${userQuery.loading ? "opacity-60" : ""}`} aria-busy={userQuery.loading}>
                   <div className="overflow-x-auto">
                     <Table>
                       <TableHeader><TableRow className="border-white/8 hover:bg-transparent"><TableHead>Usuario</TableHead><TableHead>Rol</TableHead><TableHead>Teléfono</TableHead><TableHead>Último acceso</TableHead><TableHead>Estado</TableHead><TableHead className="text-right">Acciones</TableHead></TableRow></TableHeader>
                       <TableBody>
-                        {userPages.pageItems.map((usuario) => (
+                        {userRows.map((usuario) => (
                           <TableRow key={usuario.id_usuario} className="border-white/6">
                             <TableCell className="min-w-48"><span className="block font-medium text-foreground">{usuario.nombre}</span><span className="mt-1 block text-xs text-muted-foreground">{usuario.correo}</span></TableCell>
                             <TableCell><StatusBadge status={usuario.rol} /></TableCell>
@@ -671,7 +721,7 @@ export function AdminPanel({
                             <TableCell><div className="flex justify-end gap-1"><Button size="icon" variant="ghost" aria-label={`Editar a ${usuario.nombre}`} onClick={() => editUsuario(usuario)}><Pencil /></Button><Button size="icon" variant="ghost" className="text-destructive hover:text-destructive" aria-label={`Eliminar a ${usuario.nombre}`} onClick={() => setDeleteTarget({ kind: "usuario", id: usuario.id_usuario, label: usuario.nombre })}><Trash2 /></Button></div></TableCell>
                           </TableRow>
                         ))}
-                        {!filteredUsers.length ? <TableRow><TableCell colSpan={6} className="h-28 text-center text-sm text-muted-foreground">No hay usuarios con estos filtros.</TableCell></TableRow> : null}
+                        {!userRows.length ? <TableRow><TableCell colSpan={6} className="h-28 text-center text-sm text-muted-foreground">{userQuery.data ? "No hay usuarios con estos filtros." : "Cargando usuarios..."}</TableCell></TableRow> : null}
                       </TableBody>
                     </Table>
                   </div>
@@ -679,11 +729,11 @@ export function AdminPanel({
                 </div>
               </>
             ) : (
-              <div className="overflow-hidden rounded-xl border border-white/8 bg-background/30">
+              <div className={`overflow-hidden rounded-xl border border-white/8 bg-background/30 transition-opacity ${clientQuery.loading ? "opacity-60" : ""}`} aria-busy={clientQuery.loading}>
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader><TableRow className="border-white/8 hover:bg-transparent"><TableHead>Cliente</TableHead><TableHead>Correo</TableHead><TableHead>Teléfono</TableHead><TableHead>Fecha de registro</TableHead><TableHead>Estado</TableHead></TableRow></TableHeader>
-                    <TableBody>{clientPages.pageItems.map((cliente) => <TableRow key={cliente.id_cliente} className="border-white/6"><TableCell className="font-medium text-foreground">{cliente.nombre}</TableCell><TableCell className="text-muted-foreground">{cliente.correo}</TableCell><TableCell className="text-muted-foreground">{cliente.telefono}</TableCell><TableCell className="text-muted-foreground">{formatDate(cliente.fecha_registro, { year: "numeric" })}</TableCell><TableCell><StatusBadge status={cliente.estado} /></TableCell></TableRow>)}</TableBody>
+                    <TableBody>{clientRows.map((cliente) => <TableRow key={cliente.id_cliente} className="border-white/6"><TableCell className="font-medium text-foreground">{cliente.nombre}</TableCell><TableCell className="text-muted-foreground">{cliente.correo}</TableCell><TableCell className="text-muted-foreground">{cliente.telefono}</TableCell><TableCell className="text-muted-foreground">{formatDate(cliente.fecha_registro, { year: "numeric" })}</TableCell><TableCell><StatusBadge status={cliente.estado} /></TableCell></TableRow>)}{!clientRows.length ? <TableRow><TableCell colSpan={5} className="h-28 text-center text-sm text-muted-foreground">{clientQuery.data ? "No hay clientes con esta búsqueda." : "Cargando clientes..."}</TableCell></TableRow> : null}</TableBody>
                   </Table>
                 </div>
                 <Pager {...clientPages} />
@@ -701,7 +751,7 @@ export function AdminPanel({
                   <CardContent className="p-5">
                     <div className="flex items-start justify-between gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><ShieldCheck className="size-4" /></span><div className="flex gap-1"><Button size="icon" variant="ghost" aria-label={`Editar rol ${role.nombre}`} onClick={() => editRole(role)}><Pencil /></Button><Button size="icon" variant="ghost" className="text-destructive hover:text-destructive" aria-label={`Eliminar rol ${role.nombre}`} onClick={() => setDeleteTarget({ kind: "rol", id: role.id_rol, label: role.nombre })}><Trash2 /></Button></div></div>
                     <h3 className="mt-4 font-display text-xl">{role.nombre}</h3>
-                    <p className="mt-1 text-xs text-muted-foreground">{usuarios.filter((usuario) => usuario.id_rol === role.id_rol).length} cuentas asociadas</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{(accountsByRole.get(role.id_rol) ?? 0).toLocaleString("es-CO")} cuentas asociadas</p>
                   </CardContent>
                 </Card>
               ))}

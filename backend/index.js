@@ -9,7 +9,7 @@ const barberiasService = require("./services/barberiasService");
 const clientesService = require("./services/clientesService");
 const barberosService = require("./services/barberosService");
 const citasService = require("./services/citasService");
-const { responderError } = require("./utils");
+const { responderError, leerPaginacion } = require("./utils");
 const { verificarToken, autorizarRoles } = require("./middlewares/authMiddleware");
 
 const app = express();
@@ -138,10 +138,21 @@ app.delete("/roles/:id", verificarToken, autorizarRoles("Administrador"), async 
 // ==========================================
 // 2. USUARIOS
 // ==========================================
-app.get("/usuarios", verificarToken, autorizarRoles("Administrador"), async (_req, res) => {
+// Con ?pagina= responde { datos, total, pagina, limite, totalPaginas }; sin ella, la lista completa
+app.get("/usuarios", verificarToken, autorizarRoles("Administrador"), async (req, res) => {
   try {
+    const paginacion = leerPaginacion(req.query);
+    if (paginacion) return res.json(await usuariosService.obtenerPagina(paginacion, req.query));
     const usuarios = await usuariosService.obtenerTodos();
     res.json(usuarios);
+  } catch (error) {
+    responderError(res, error);
+  }
+});
+
+app.get("/usuarios/resumen", verificarToken, autorizarRoles("Administrador"), async (_req, res) => {
+  try {
+    res.json(await usuariosService.resumen());
   } catch (error) {
     responderError(res, error);
   }
@@ -258,8 +269,10 @@ app.delete("/barberias/:id", verificarToken, autorizarRoles("Administrador"), as
 // ==========================================
 // 4. CLIENTES
 // ==========================================
-app.get("/clientes", verificarToken, autorizarRoles("Administrador", "Barbero"), async (_req, res) => {
+app.get("/clientes", verificarToken, autorizarRoles("Administrador", "Barbero"), async (req, res) => {
   try {
+    const paginacion = leerPaginacion(req.query);
+    if (paginacion) return res.json(await clientesService.obtenerPagina(paginacion, req.query));
     const clientes = await clientesService.obtenerTodos();
     res.json(clientes);
   } catch (error) {

@@ -38,4 +38,45 @@ async function transaccion(pool, trabajo) {
   }
 }
 
-module.exports = { crearError, responderError, transaccion };
+// Lee ?pagina= y ?limite= de la URL. Sin "pagina" la ruta responde la lista completa.
+function leerPaginacion(query) {
+  if (query.pagina === undefined) return null;
+  const pagina = Math.max(1, parseInt(query.pagina, 10) || 1);
+  const limite = Math.min(100, Math.max(1, parseInt(query.limite, 10) || 20));
+  return { pagina, limite, offset: (pagina - 1) * limite };
+}
+
+// Arma el WHERE con parámetros numerados ($1, $2...) para no concatenar valores
+function crearFiltros() {
+  const condiciones = [];
+  const valores = [];
+  return {
+    valores,
+    agregar(sql, valor) {
+      if (valor === undefined) {
+        condiciones.push(sql);
+        return;
+      }
+      valores.push(valor);
+      condiciones.push(sql.replaceAll("?", `$${valores.length}`));
+    },
+    where() {
+      return condiciones.length ? `WHERE ${condiciones.join(" AND ")}` : "";
+    },
+  };
+}
+
+// Búsqueda sin distinguir mayúsculas ni tildes, igual que la web:
+// la columna pasa por sinTildes() en SQL y el texto buscado por patronBusqueda()
+const sinTildes = (columna) => `translate(lower(${columna}), 'áàäâéèëêíìïîóòöôúùüûñ', 'aaaaeeeeiiiioooouuuun')`;
+const patronBusqueda = (texto) => {
+  const limpio = String(texto).trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  // Escapa los comodines de LIKE que escriba la persona
+  return `%${limpio.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+};
+
+function respuestaPaginada(datos, total, { pagina, limite }) {
+  return { datos, total, pagina, limite, totalPaginas: Math.max(1, Math.ceil(total / limite)) };
+}
+
+module.exports = { crearError, responderError, transaccion, leerPaginacion, crearFiltros, sinTildes, patronBusqueda, respuestaPaginada };

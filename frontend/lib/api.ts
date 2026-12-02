@@ -122,6 +122,36 @@ export interface RolCatalogo {
   nombre: RolUsuario | string
 }
 
+// Respuesta de las rutas paginadas en el servidor (?pagina=&limite=)
+export interface Pagina<T> {
+  datos: T[]
+  total: number
+  pagina: number
+  limite: number
+  totalPaginas: number
+}
+
+export interface FiltrosUsuarios {
+  pagina: number
+  limite?: number
+  buscar?: string
+  id_rol?: number
+  rol?: string
+  estado?: string
+  sin_perfil_barbero?: boolean
+}
+
+export interface FiltrosClientes {
+  pagina: number
+  limite?: number
+  buscar?: string
+}
+
+export interface ResumenUsuarios {
+  total: number
+  por_rol: { id_rol: number; total: number }[]
+}
+
 export interface AuthResponse {
   mensaje: string
   token: string
@@ -196,6 +226,16 @@ async function request<T>(
   return payload as T
 }
 
+// Convierte los filtros en ?clave=valor omitiendo los vacíos
+function queryString(params: object) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "" || value === false) continue
+    query.set(key, value === true ? "1" : String(value))
+  }
+  return query.toString()
+}
+
 const sendJson = (method: string, body?: unknown): RequestInit => ({
   method,
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -252,6 +292,9 @@ export const api = {
   },
   usuarios: {
     list: (token: string) => request<UsuarioGestion[]>("/usuarios", {}, token),
+    page: (filtros: FiltrosUsuarios, token: string) =>
+      request<Pagina<UsuarioGestion>>(`/usuarios?${queryString(filtros)}`, {}, token),
+    resumen: (token: string) => request<ResumenUsuarios>("/usuarios/resumen", {}, token),
     create: (body: UsuarioCreate, token: string) =>
       request<UsuarioGestion>("/usuarios", sendJson("POST", body), token),
     update: (id: number, body: UsuarioUpdate, token: string) =>
@@ -261,6 +304,8 @@ export const api = {
   },
   clientes: {
     list: (token: string) => request<Cliente[]>("/clientes", {}, token),
+    page: (filtros: FiltrosClientes, token: string) =>
+      request<Pagina<Cliente>>(`/clientes?${queryString(filtros)}`, {}, token),
     create: (body: ClienteCreate, token: string) =>
       request<Cliente>("/clientes", sendJson("POST", body), token),
   },

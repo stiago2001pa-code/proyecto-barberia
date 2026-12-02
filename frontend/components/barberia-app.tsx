@@ -27,7 +27,6 @@ import type {
   ServicioCreate,
   UsuarioAuth,
   UsuarioCreate,
-  UsuarioGestion,
   UsuarioPerfil,
   UsuarioUpdate,
   VistaApp,
@@ -65,7 +64,8 @@ export function BarberiaApp() {
   const [barberos, setBarberos] = useState<Barbero[]>([])
   const [servicios, setServicios] = useState<Servicio[]>([])
   const [horarios, setHorarios] = useState<Horario[]>([])
-  const [usuarios, setUsuarios] = useState<UsuarioGestion[]>([])
+  // Sube cada vez que se guarda algo, para que las tablas paginadas en el servidor se vuelvan a pedir
+  const [dataVersion, setDataVersion] = useState(0)
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [citas, setCitas] = useState<Cita[]>([])
   const [roles, setRoles] = useState<RolCatalogo[]>([])
@@ -79,7 +79,6 @@ export function BarberiaApp() {
     setUser(null)
     setApiToken(null)
     setMode("public")
-    setUsuarios([])
     setClientes([])
     setCitas([])
     setRoles([])
@@ -110,10 +109,10 @@ export function BarberiaApp() {
   // Cada rol solo pide la información que tiene permiso de ver
   const loadPrivateData = useCallback(async (token: string, current: UsuarioAuth) => {
     const isAdmin = current.rol === "Administrador"
-    const [nuevasCitas, nuevosClientes, nuevosUsuarios, nuevosRoles] = await Promise.all([
+    // Los usuarios ya no se descargan completos: el panel los pide por páginas
+    const [nuevasCitas, nuevosClientes, nuevosRoles] = await Promise.all([
       api.citas.list(token),
       isAdmin || current.rol === "Barbero" ? api.clientes.list(token) : Promise.resolve(null),
-      isAdmin ? api.usuarios.list(token) : Promise.resolve([]),
       isAdmin ? api.roles.list(token) : Promise.resolve([]),
     ])
     setCitas(nuevasCitas)
@@ -126,7 +125,6 @@ export function BarberiaApp() {
       telefono: current.telefono,
       estado: "Activo",
     }] : []))
-    setUsuarios(nuevosUsuarios)
     setRoles(nuevosRoles)
   }, [])
 
@@ -194,6 +192,7 @@ export function BarberiaApp() {
       return false
     }
     notify(success)
+    setDataVersion((version) => version + 1)
     Promise.all([loadPublicData(), loadPrivateData(apiToken, user)]).catch(handleError)
     return true
   }
@@ -412,7 +411,9 @@ export function BarberiaApp() {
           barberos={barberos}
           servicios={servicios}
           horarios={horarios}
-          usuarios={usuarios}
+          token={apiToken ?? ""}
+          dataVersion={dataVersion}
+          onLoadError={handleError}
           clientes={clientes}
           citas={citas}
           roles={roles}
